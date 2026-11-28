@@ -1,0 +1,27 @@
+# editor and OS noise
+*.swp
+.DS_Store
+Thumbs.db
+
+# local tool state
+.impeccable/hook.cache.json
+.claude/settings.local.json
+
+# the docs folder (field guide, its backups, diagrams, design options): kept on this machine, added with the GitHub Pages task
+/docs/
+
+# tool and assistant folders
+/.claude/
+/.impeccable/
+
+# leftovers of earlier tasks (the loose scripts moved into /scratch/)
+/SOCKER_HOME/
+/tiny/
+/library_alpine_latest/
+
+# runtime state and scratch files for experiments
+/state/
+/scratch/
+*.tar
+*.tar.gz
+*.wsl

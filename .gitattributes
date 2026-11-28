@@ -1,0 +1,4 @@
+# Keep Linux line endings (LF) on every platform. CRLF breaks "#!/usr/bin/env bash".
+* text=auto eol=lf
+*.bats text eol=lf
+socker text eol=lf

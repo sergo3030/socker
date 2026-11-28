@@ -1,0 +1,1167 @@
+#!/usr/bin/env bash
+set -o errexit -o nounset -o pipefail
+
+function usage(){
+    local command script_name
+    script_name="$1"
+    command="${2:-}"
+
+    if [[ -z "$command" ]]; then
+        echo "Usage:"
+        echo "  $script_name [COMMAND] [OPTIONS]"
+        echo ""
+        echo "Commands:"
+        echo "  run         Start a container from an image and run a command in it"
+        echo "  exec        Run a command inside a running container"
+        echo "  ps          List the running containers (-a: all of them)"
+        echo "  logs        Print the output of a container that was started with -d"
+        echo "  rm          Remove containers (-f: stop a running one first)"
+        echo "  images      List the images that were pulled or made by hand"
+        echo "  pull        Download an official image from Docker Hub"
+        echo ""
+        echo "Options:"
+        echo "  -h, --help          Show this help"
+        echo ""
+        echo "Run '$script_name COMMAND --help' for more information about a command."
+    else
+        case $command in
+            exec )     echo "Usage:"
+                        echo "  $script_name $command [OPTIONS] NAME COMMAND [ARG...]"
+                        echo ""
+                        echo "Run a command inside a running container. Everything after NAME is the command."
+                        echo ""
+                        echo "Options:"
+                        echo "  -h, --help                      Show this help"
+                        ;;
+            images )    echo "Usage:"
+                        echo "  $script_name $command [OPTIONS]"
+                        echo ""
+                        echo "List the images that were pulled or made by hand."
+                        echo ""
+                        echo "Options:"
+                        echo "  -h, --help                      Show this help"
+                        ;;
+            logs )      echo "Usage:"
+                        echo "  $script_name $command [-f] NAME"
+                        echo ""
+                        echo "Print the output of a container that was started with -d."
+                        echo ""
+                        echo "Options:"
+                        echo "  -f, --follow                    Keep printing new output until the container stops"
+                        echo "  -h, --help                      Show this help"
+                        ;;
+            ps )        echo "Usage:"
+                        echo "  $script_name $command [OPTIONS]"
+                        echo ""
+                        echo "List the running containers: name, image, command, status and IP address."
+                        echo ""
+                        echo "Options:"
+                        echo "  -a, --all                       Show stopped containers too"
+                        echo "  -h, --help                      Show this help"
+                        ;;
+            pull )      echo "Usage:"
+                        echo "  $script_name $command IMAGE[:TAG]"
+                        echo ""
+                        echo "Download an official image from Docker Hub (the only registry socker supports)."
+                        echo "Needs curl, jq, tar and sha256sum."
+                        echo ""
+                        echo "Options:"
+                        echo "  -h, --help                      Show this help"
+                        ;;
+            rm )        echo "Usage:"
+                        echo "  $script_name $command [OPTIONS] NAME..."
+                        echo ""
+                        echo "Remove one or more containers. A running one needs -f."
+                        echo ""
+                        echo "Options:"
+                        echo "  -f, --force                     Stop a running container first"
+                        echo "  -h, --help                      Show this help"
+                        ;;
+            run )       echo "Usage:"
+                        echo "  $script_name $command [OPTIONS] IMAGE COMMAND [ARG...]"
+                        echo ""
+                        echo "Options:"
+                        echo "  -d, --detach                    Run in the background and print the name"
+                        echo "  -n, --name string               Assign a name to the sock"
+                        echo "  -m, --memory SIZE               Memory limit, for example 20m (k, m or g)"
+                        echo "      --pids N                    Limit on the number of tasks"
+                        echo "      --cpus N                    CPU limit, for example 0.5 (two decimals at most)"
+                        echo "      --net MODE                  Network: host (default), none, or bridge (needs root)"
+                        echo "  -p, --publish HOST:CONTAINER    Forward a TCP port of the host to a port of the container"
+                        echo "                                  (needs --net bridge, can be given more than once)"
+                        echo "  -h, --help                      Show this help"
+                        ;;
+            * )         echo "Unrecognized argument: $command"
+                        exit 1
+        esac
+    fi
+}
+
+function log_to_console() {
+    local color line line_num logs now severity
+    severity="${1^^}"
+    line_num="L#${BASH_LINENO[0]}"
+    logs="${*:2}"
+    now=$(date +"%F %T.%3N")
+
+    case "${severity}" in
+        INFO)    color="${COLORS[blue]}" ;;
+        ERROR)   color="${COLORS[red]}" ;;
+        DEBUG)   color="${COLORS[yellow]}" ;;
+        WARNING) color="${COLORS[orange]}" ;;
+        *)
+            echo -e "$now $line_num ${COLORS[red]}[ERROR]${COLORS[reset]} Invalid log severity: ${severity}" >&2
+            return 1
+            ;;
+    esac
+
+    while IFS= read -r line; do
+        echo -e "$now $line_num ${color}[${severity}]${COLORS[reset]} $line" >&2
+    done <<< "$logs"
+}
+
+function table_add_row(){
+    local -n table_ref="$1"
+    local -n row_index_ref="$2"
+    local -n row_ref="$3"
+    local key
+
+    for key in "${!row_ref[@]}"; do
+        table_ref["$row_index_ref:$key"]="${row_ref[$key]}"
+    done
+
+    row_index_ref=$((row_index_ref + 1))
+    table_ref["rows_count"]="$row_index_ref"
+}
+
+function table_print() {
+    # shellcheck disable=SC2178
+    local -n table_ref=$1
+    local -a col_name=("${@:2}")
+    local -a col_width=()
+    local col row cell line last
+    local rows="${table_ref[rows_count]:-0}"
+    last=$(( ${#col_name[@]} - 1 ))
+
+    for ((col = 0; col <= last; col++)); do
+        col_width[col]=${#col_name[col]}
+        for ((row = 0; row < rows; row++)); do
+            cell="${table_ref[$row:${col_name[col]}]:-}"
+            (( ${#cell} > col_width[col] )) && col_width[col]=${#cell}
+        done
+    done
+
+    for ((row = -1; row < rows; row++)); do
+        line=""
+        for ((col = 0; col <= last; col++)); do
+            if (( row < 0 )); then
+                cell="${col_name[col]^^}"
+            else
+                cell="${table_ref[$row:${col_name[col]}]:-}"
+            fi
+            (( col < last )) && printf -v cell '%-*s  ' "${col_width[col]}" "$cell"
+            line+="$cell"
+        done
+        echo "$line"
+    done
+}
+
+function remove_dir(){
+    local directory
+    directory="$1"
+
+    chmod -R u+rwx "$directory" 2>/dev/null || true
+    rm -rf "$directory"
+}
+
+function pid_is_alive(){
+    local pid
+    pid="${1:-}"
+
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}
+
+function kill_pid(){
+    local pid attempt
+    pid="${1:-}"
+
+    pid_is_alive "$pid" || return 0
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    for ((attempt = 0; attempt < 50; attempt++)); do
+        pid_is_alive "$pid" || return 0
+        sleep 0.1
+    done
+}
+
+function template_fill(){
+    local template assignment variables=""
+    local -a assignments
+    template="$1"
+    assignments=("${@:2}")
+
+    for assignment in "${assignments[@]}"; do
+        variables+="\${${assignment%%=*}} "
+    done
+    env "${assignments[@]}" envsubst "$variables" <<< "$template"
+}
+
+function container_read_field(){
+    local container_dir info_file
+    container_dir="$1"
+    info_file="$2"
+
+    if [[ -f "$container_dir/$info_file" ]]; then
+        cat "$container_dir/$info_file"
+    else
+        echo "-"
+    fi
+}
+
+function container_write_field(){
+    local container_dir info_file
+    local -a values
+    container_dir="$1"
+    info_file="$2"
+    values=("${@:3}")
+
+    printf '%s\n' "${values[@]}" > "$container_dir/$info_file"
+}
+
+function container_status(){
+    local container_dir pid=""
+    container_dir="$1"
+
+    if [[ -f "$container_dir/pid" ]]; then pid="$(<"$container_dir/pid")"; fi
+    if pid_is_alive "$pid"; then
+        echo "running"
+    elif [[ -f "$container_dir/exitcode" ]]; then
+        echo "exited ($(<"$container_dir/exitcode"))"
+    else
+        echo "stale"
+    fi
+}
+
+function host_port_is_listening(){
+    local host_port
+    host_port="$1"
+
+    [[ -n "$(ss -H -ltn "sport = :$host_port")" ]]
+}
+
+function network_port_taken(){
+    local host_port dir
+    host_port="$1"
+
+    for dir in "$CONTAINERS_DIR"/*/; do
+        dir="${dir%/}"
+        [[ -f "$dir/ip" && -f "$dir/ports" ]] || continue
+        grep -q "^$host_port:" "$dir/ports" && return 0
+    done
+    return 1
+}
+
+function network_check_ports_free(){
+    local spec host_port
+    local -a specs
+    specs=("$@")
+
+    for spec in "${specs[@]}"; do
+        host_port="${spec%%:*}"
+        ! network_port_taken "$host_port" || { log_to_console "ERROR" "run: host port $host_port is already published by another container"; return 1; }
+    done
+}
+
+function network_ensure_bridge(){
+    if ! ip link show "$BRIDGE_NAME" > /dev/null 2>&1; then
+        ip link add "$BRIDGE_NAME" type bridge || return 1
+        ip addr add "$NET_PREFIX.1/24" dev "$BRIDGE_NAME" || return 1
+        ip link set "$BRIDGE_NAME" up || return 1
+    fi
+}
+
+function network_accept(){
+    local -a rule
+    rule=("$@")
+
+    iptables -C FORWARD "${rule[@]}" -j ACCEPT 2> /dev/null || iptables -I FORWARD 1 "${rule[@]}" -j ACCEPT
+}
+
+function network_ensure_masquerade(){
+    nft add table ip socker || return 1
+    nft add chain ip socker postrouting '{ type nat hook postrouting priority srcnat; }' || return 1
+    [[ "$(nft list chain ip socker postrouting)" == *masquerade* ]] ||
+        nft add rule ip socker postrouting ip saddr "$NET_PREFIX.0/24" oifname != "$BRIDGE_NAME" masquerade
+}
+
+function network_ensure_forwarding(){
+    network_accept -i "$BRIDGE_NAME" -o "$BRIDGE_NAME" || return 1
+    network_accept -i "$BRIDGE_NAME" ! -o "$BRIDGE_NAME" || return 1
+    network_accept -o "$BRIDGE_NAME" -m conntrack --ctstate RELATED,ESTABLISHED || return 1
+    network_accept -o "$BRIDGE_NAME" -m conntrack --ctstate DNAT || return 1
+    [[ "$(< /proc/sys/net/ipv4/ip_forward)" == 1 ]] || echo 1 > /proc/sys/net/ipv4/ip_forward || return 1
+    network_ensure_masquerade || return 1
+}
+
+# the caller holds net.lock
+function network_reserve_address(){
+    local container_dir octet address
+    container_dir="$1"
+
+    for ((octet = 2; octet <= 254; octet++)); do
+        address="$NET_PREFIX.$octet"
+        grep -qxF "$address" "$CONTAINERS_DIR"/*/ip 2> /dev/null && continue
+        container_write_field "$container_dir" ip "$address"
+        return 0
+    done
+    log_to_console "ERROR" "run: no free address left in $NET_PREFIX.0/24"
+    return 1
+}
+
+function network_wait_for_namespace(){
+    local pid attempt
+    pid="$1"
+
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        [[ "$(readlink "/proc/$pid/ns/net")" != "$(readlink /proc/self/ns/net)" ]] && return 0
+        sleep 0.05
+    done
+    log_to_console "ERROR" "run: the container did not get its own network namespace"
+    return 1
+}
+
+function network_plug_cable(){
+    local pid address veth
+    pid="$1"
+    address="$2"
+    veth="veth${address##*.}"
+
+    ip link add "$veth" type veth peer name eth0 netns "$pid" || return 1
+    ip link set "$veth" master "$BRIDGE_NAME" up || return 1
+}
+
+function network_publish_ports(){
+    local container_dir address table host_port container_port pre_rules="" out_rules=""
+    container_dir="$1"
+    address="$2"
+
+    [[ -s "$container_dir/ports" ]] || return 0
+    table="socker_pf_${address//./_}"
+    nft delete table ip "$table" 2> /dev/null || true
+    while IFS=: read -r host_port container_port; do
+        pre_rules+="$(template_fill "$NFT_PUBLISH_PRE_RULE" HOST_PORT="$host_port" CONTAINER_PORT="$container_port" ADDRESS="$address")"$'\n'
+        out_rules+="$(template_fill "$NFT_PUBLISH_OUT_RULE" HOST_PORT="$host_port" CONTAINER_PORT="$container_port" ADDRESS="$address")"$'\n'
+    done < "$container_dir/ports"
+    template_fill "$NFT_PUBLISH_TABLE" TABLE="$table" PRE_RULES="$pre_rules" OUT_RULES="$out_rules" | nft -f - || return 1
+}
+
+function network_connect(){
+    local pid name container_dir address
+    local -a ports=()
+    pid="$1"
+    name="$2"
+    container_dir="$3"
+    [[ ! -f "$container_dir/ports" ]] || mapfile -t ports < "$container_dir/ports"
+
+    (
+        flock 9
+        network_check_ports_free "${ports[@]}" || exit 1
+        network_ensure_bridge || exit 1
+        network_ensure_forwarding || exit 1
+        network_reserve_address "$container_dir" || exit 1
+    ) 9> "$SOCKER_HOME/net.lock" || return 1
+    address="$(<"$container_dir/ip")"
+
+    network_wait_for_namespace "$pid" || return 1
+    network_plug_cable "$pid" "$address" || return 1
+    network_publish_ports "$container_dir" "$address" || return 1
+}
+
+function network_unpublish_ports(){
+    local address
+    address="$1"
+
+    nft delete table ip "socker_pf_${address//./_}" 2> /dev/null || true
+}
+
+function network_unplug_cable(){
+    local address veth
+    address="$1"
+    veth="veth${address##*.}"
+
+    ! ip link show "$veth" > /dev/null 2>&1 || ip link del "$veth"
+}
+
+# a container holds its ports only while it has an address, so both files go together
+function network_release_address(){
+    local container_dir
+    container_dir="$1"
+
+    rm -f "$container_dir/ip" "$container_dir/ports"
+}
+
+function network_disconnect(){
+    local name container_dir address
+    name="$1"
+    container_dir="$2"
+
+    [[ -f "$container_dir/ip" ]] || return 0
+    address="$(<"$container_dir/ip")"
+
+    network_unpublish_ports "$address"
+    network_unplug_cable "$address" || { log_to_console "ERROR" "could not remove the network of '$name' (this needs root)"; return 1; }
+    network_release_address "$container_dir"
+}
+
+# runs inside the container, from _init
+function container_bring_up_interfaces(){
+    local container_dir net address attempt=0
+    container_dir="$1"
+    net="$2"
+
+    ip link set lo up
+    [[ "$net" == bridge ]] || return 0
+    until ip link show eth0 > /dev/null 2>&1; do
+        (( ++attempt <= 100 )) || { log_to_console "ERROR" "_init: the network cable never arrived"; return 1; }
+        sleep 0.1
+    done
+    address="$(<"$container_dir/ip")"
+    ip addr add "$address/24" dev eth0
+    ip link set eth0 up
+    ip route add default via "$NET_PREFIX.1"
+}
+
+function sock_exec(){
+    local name container_dir unshare_pid container_pid
+    local -a cmd
+    local -a namespaces=(-U -m -u -i -p)
+
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -h | --help) usage "$0" exec; return 0 ;;
+            --) shift; break ;;
+            -*) log_to_console "ERROR" "exec: unknown option $1"; return 1 ;;
+            *) break ;;
+        esac
+    done
+
+    name="${1:-}"
+    [[ -n "$name" ]] || { log_to_console "ERROR" "exec: needs a container name. Usage: ./socker exec [OPTIONS] NAME COMMAND [ARG...]"; return 1; }
+    cmd=("${@:2}")
+    [[ ${#cmd[@]} -gt 0 ]] || { log_to_console "ERROR" "exec: missing command. Usage: ./socker exec [OPTIONS] NAME COMMAND [ARG...]"; return 1; }
+
+    [[ "$name" != */* && "$name" != .* ]] || { log_to_console "ERROR" "exec: invalid container name '$name'"; return 1; }
+    container_dir="$CONTAINERS_DIR/$name"
+    [[ -d "$container_dir" ]] || { log_to_console "ERROR" "exec: no such container '$name'"; return 1; }
+    [[ "$(container_status "$container_dir")" == running ]] || { log_to_console "ERROR" "exec: container '$name' is not running"; return 1; }
+
+    require_tools exec nsenter pgrep || return 1
+
+    # the pid file holds unshare, which stays outside the container's pid namespace; its child is the container's own process, PID 1 inside
+    unshare_pid="$(<"$container_dir/pid")"
+    container_pid="$(pgrep -o -P "$unshare_pid")" || { log_to_console "ERROR" "exec: could not find the first process of '$name'"; return 1; }
+    [[ "$(container_read_field "$container_dir" net)" == host ]] || namespaces+=(-n)
+
+    exec env -i PATH="$CONTAINER_PATH" HOME="$CONTAINER_HOME" nsenter -t "$container_pid" --preserve-credentials "${namespaces[@]}" -- "${cmd[@]}"
+}
+
+function sock_images(){
+    local dir name digest layers count=0
+    # shellcheck disable=SC2034
+    local -A table=() entry=()
+
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -h | --help) usage "$0" images; return 0 ;;
+            *) log_to_console "ERROR" "images: unknown argument '$1'"; return 1 ;;
+        esac
+    done
+
+    for dir in "$IMAGES_DIR"/*/; do
+        [[ -d "$dir" ]] || continue
+        dir="${dir%/}"
+        name="${dir##*/}"
+        digest="-"
+        layers="-"
+        if [[ -f "$dir/digest" ]]; then digest="$(cut -c8-19 "$dir/digest")"; fi
+        if [[ -f "$dir/manifest.json" ]]; then layers="$(jq '.layers | length' "$dir/manifest.json")"; fi
+        # shellcheck disable=SC2034
+        entry=([name]="$name" [digest]="$digest" [layers]="$layers")
+        table_add_row table count entry
+    done
+    table_print table name digest layers
+}
+
+function sock_logs(){
+    local follow=0 name="" dir
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -f | --follow) follow=1; shift ;;
+            -h | --help) usage "$0" logs; return 0 ;;
+            -*) log_to_console "ERROR" "logs: unknown option $1"; return 1 ;;
+            *)
+                [[ -z "$name" ]] || { log_to_console "ERROR" "logs: takes one container name"; return 1; }
+                name="$1"; shift ;;
+        esac
+    done
+    [[ -n "$name" ]] || { log_to_console "ERROR" "logs: needs a container name. Usage: ./socker logs [-f] NAME"; return 1; }
+    [[ "$name" != */* && "$name" != .* ]] || { log_to_console "ERROR" "logs: invalid container name '$name'"; return 1; }
+    dir="$CONTAINERS_DIR/$name"
+    [[ -d "$dir" ]] || { log_to_console "ERROR" "logs: no such container '$name'"; return 1; }
+    [[ -f "$dir/log" ]] || { log_to_console "ERROR" "logs: '$name' has no log, only containers started with -d have one"; return 1; }
+    if (( follow )) && [[ "$(container_status "$dir")" == running ]]; then
+        tail -n +1 -f --pid="$(<"$dir/pid")" "$dir/log"
+    else
+        cat "$dir/log"
+    fi
+}
+
+function sock_ps(){
+    # shellcheck disable=SC2034
+    local all=0 dir name status count=0
+    # shellcheck disable=SC2034
+    local -A table=() entry=()
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -a | --all) all=1; shift ;;
+            -h | --help) usage "$0" ps; return 0 ;;
+            *) log_to_console "ERROR" "ps: unknown argument '$1'"; return 1 ;;
+        esac
+    done
+    for dir in "$CONTAINERS_DIR"/*/; do
+        [[ -d "$dir" ]] || continue
+        dir="${dir%/}"
+        name="${dir##*/}"
+        status="$(container_status "$dir")"
+        [[ $all -eq 1 || "$status" == running ]] || continue
+        # shellcheck disable=SC2034
+        entry=([name]="$name" [image]="$(container_read_field "$dir" image)" [command]="$(container_read_field "$dir" cmd)" [status]="$status" [ip]="$(container_read_field "$dir" ip)")
+        table_add_row table count entry
+    done
+    table_print table name image command status ip
+}
+
+function require_tools(){
+    local command_name tool
+    local -a tools
+    command_name="$1"
+    tools=("${@:2}")
+
+    for tool in "${tools[@]}"; do
+        command -v "$tool" > /dev/null || { log_to_console "ERROR" "$command_name: '$tool' is needed but is not installed"; return 1; }
+    done
+}
+
+function host_arch(){
+    local machine
+    machine="$(uname -m)"
+
+    case "$machine" in
+        x86_64)  echo "amd64" ;;
+        aarch64) echo "arm64" ;;
+        *)       echo "$machine" ;;
+    esac
+}
+
+function digest_is_valid(){
+    local digest
+    digest="${1:-}"
+
+    [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+}
+
+function check_digest(){
+    local file expected label actual
+    file="$1"
+    expected="$2"
+    label="$3"
+    actual="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+
+    [[ "$actual" == "$expected" ]] || { log_to_console "ERROR" "pull: $label does not match its digest. Expected $expected, got $actual"; return 1; }
+}
+
+function get_token(){
+    local repository
+    repository="$1"
+
+    REGISTRY_TOKEN="$(curl -sS --connect-timeout 10 "$SOCKER_AUTH_URL?service=registry.docker.io&scope=repository:$repository:pull" | jq -r '.token // empty' || true)"
+    [[ -n "$REGISTRY_TOKEN" ]] || { log_to_console "ERROR" "pull: could not get a token from $SOCKER_AUTH_URL"; return 1; }
+}
+
+function registry_fetch(){
+    local url output_file accept_types http_code
+    local -a curl_args
+    url="$1"
+    output_file="$2"
+    accept_types="${3:-}"
+
+    curl_args=(-sS -L --connect-timeout 10 -o "$output_file" -w '%{http_code}' -H "Authorization: Bearer $REGISTRY_TOKEN")
+    if [[ -n "$accept_types" ]]; then curl_args+=(-H "Accept: $accept_types"); fi
+    http_code="$(curl "${curl_args[@]}" "$url")" || { log_to_console "ERROR" "pull: cannot reach $url"; return 1; }
+
+    case "$http_code" in
+        200) return 0 ;;
+        404) return 44 ;;
+        401) log_to_console "ERROR" "pull: the registry refused access to $url (the image may not exist)"; return 1 ;;
+        *)   log_to_console "ERROR" "pull: the registry answered HTTP $http_code for $url"; return 1 ;;
+    esac
+}
+
+function apply_layer(){
+    local layer_file rootfs rootfs_real entry filename parent directory
+    layer_file="$1"
+    rootfs="$2"
+    rootfs_real="$(realpath "$rootfs")"
+
+    while IFS= read -r entry; do
+        entry="${entry#./}"
+        filename="${entry##*/}"
+        [[ "$filename" == .wh.* ]] || continue
+
+        parent="${entry%"$filename"}"
+        directory="$(realpath -m -- "$rootfs_real/$parent")"
+        [[ "$directory" == "$rootfs_real" || "$directory" == "$rootfs_real"/* ]] || { log_to_console "ERROR" "pull: a layer points outside the image: $entry"; return 1; }
+
+        if [[ "$filename" == ".wh..wh..opq" ]]; then
+            if [[ -d "$directory" ]]; then
+                find "$directory" -mindepth 1 -maxdepth 1 -exec rm -rf {} + || return 1
+            fi
+        elif [[ "$filename" != .wh..wh.* && "${filename#.wh.}" != "." && "${filename#.wh.}" != ".." ]]; then
+            rm -rf -- "${directory:?}/${filename#.wh.}" || return 1
+        fi
+    done < <(tar -tf "$layer_file")
+
+    tar -xf "$layer_file" -C "$rootfs" --no-same-owner --exclude='.wh.*' --exclude='*/.wh.*' ||
+        { log_to_console "ERROR" "pull: could not unpack a layer"; return 1; }
+}
+
+function fetch_and_verify(){
+    local repository kind digest output_file label accept_types url exit_code=0
+    repository="$1"
+    kind="$2"
+    digest="$3"
+    output_file="$4"
+    label="$5"
+    accept_types="${6:-}"
+
+    digest_is_valid "$digest" || { log_to_console "ERROR" "pull: the registry sent a bad digest for $label: $digest"; return 1; }
+    url="$SOCKER_REGISTRY/v2/$repository/$kind/$digest"
+    registry_fetch "$url" "$output_file" "$accept_types" || exit_code=$?
+    [[ $exit_code -ne 44 ]] || { log_to_console "ERROR" "pull: not found: $url"; return 1; }
+    [[ $exit_code -eq 0 ]] || return 1
+    check_digest "$output_file" "$digest" "$label"
+}
+
+function download_manifest(){
+    local reference repository tag work_dir
+    local arch exit_code index_file manifest_file manifest_digest
+    reference="$1"
+    repository="$2"
+    tag="$3"
+    work_dir="$4"
+    arch="$(host_arch)"
+    index_file="$work_dir/index.json"
+    manifest_file="$work_dir/manifest.json"
+
+    exit_code=0
+    registry_fetch "$SOCKER_REGISTRY/v2/$repository/manifests/$tag" "$index_file" "$MANIFEST_ACCEPT" || exit_code=$?
+    [[ $exit_code -ne 44 ]] || { log_to_console "ERROR" "pull: image '$reference' not found in the registry"; return 1; }
+    [[ $exit_code -eq 0 ]] || return 1
+
+    if jq -e '.manifests' "$index_file" > /dev/null 2>&1; then
+        manifest_digest="$(jq -r --arg arch "$arch" '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch)][0].digest // empty' "$index_file")"
+        [[ -n "$manifest_digest" ]] || { log_to_console "ERROR" "pull: '$reference' has no version for linux/$arch"; return 1; }
+        fetch_and_verify "$repository" manifests "$manifest_digest" "$manifest_file" "the manifest" "$MANIFEST_ACCEPT" || return 1
+    else
+        cp "$index_file" "$manifest_file" || return 1
+        manifest_digest="sha256:$(sha256sum "$manifest_file" | cut -d' ' -f1)"
+    fi
+    echo "$manifest_digest" > "$work_dir/digest" || return 1
+}
+
+function download_config(){
+    local repository work_dir config_digest
+    repository="$1"
+    work_dir="$2"
+    config_digest="$(jq -r '.config.digest // empty' "$work_dir/manifest.json")"
+
+    fetch_and_verify "$repository" blobs "$config_digest" "$work_dir/config.json" "the config" || return 1
+}
+
+function download_layers(){
+    local repository work_dir layer_digest layer_file
+    local -a layer_digests
+    repository="$1"
+    work_dir="$2"
+    layer_file="$work_dir/layer.tar"
+
+    mapfile -t layer_digests < <(jq -r '.layers[].digest' "$work_dir/manifest.json")
+    [[ ${#layer_digests[@]} -gt 0 ]] || { log_to_console "ERROR" "pull: the manifest lists no layers"; return 1; }
+    mkdir "$work_dir/rootfs" || return 1
+    for layer_digest in "${layer_digests[@]}"; do
+        fetch_and_verify "$repository" blobs "$layer_digest" "$layer_file" "a layer" || return 1
+        apply_layer "$layer_file" "$work_dir/rootfs" || return 1
+        rm -f "$layer_file"
+    done
+}
+
+function download_image(){
+    local reference repository tag work_dir
+    reference="$1"
+    repository="$2"
+    tag="$3"
+    work_dir="$4"
+
+    get_token "$repository" || return 1
+    download_manifest "$reference" "$repository" "$tag" "$work_dir" || return 1
+    download_config "$repository" "$work_dir" || return 1
+    download_layers "$repository" "$work_dir" || return 1
+}
+
+function sock_pull(){
+    local reference="" image_name tag local_name work_dir exit_code
+
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -h | --help) usage "$0" pull; return 0 ;;
+            -*) log_to_console "ERROR" "pull: unknown option $1"; return 1 ;;
+            *)
+                [[ -z "$reference" ]] || { log_to_console "ERROR" "pull: takes one image"; return 1; }
+                reference="$1"; shift ;;
+        esac
+    done
+    [[ -n "$reference" ]] || { log_to_console "ERROR" "pull: image must be specified. Usage: ./socker pull IMAGE[:TAG]"; return 1; }
+
+    image_name="${reference%%:*}"
+    tag="latest"
+    [[ "$reference" != *:* ]] || tag="${reference#*:}"
+    [[ "$image_name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { log_to_console "ERROR" "pull: invalid image name '$reference'. Only official images are supported: NAME or NAME:TAG"; return 1; }
+    [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] || { log_to_console "ERROR" "pull: invalid tag in '$reference'"; return 1; }
+
+    require_tools pull curl jq tar sha256sum || return 1
+
+    local_name="$image_name"
+    [[ "$tag" == "latest" ]] || local_name="$image_name:$tag"
+    [[ ! -e "$IMAGES_DIR/$local_name" ]] || { log_to_console "ERROR" "pull: image '$local_name' already exists"; return 1; }
+
+    work_dir="$IMAGES_DIR/.tmp-$local_name.$$"
+    mkdir "$work_dir"
+    trap 'remove_dir "$work_dir"; exit 143' TERM
+    trap 'remove_dir "$work_dir"; exit 130' INT
+
+    exit_code=0
+    download_image "$reference" "library/$image_name" "$tag" "$work_dir" || exit_code=$?
+    trap - TERM INT
+    if [[ $exit_code -ne 0 ]]; then
+        remove_dir "$work_dir"
+        return "$exit_code"
+    fi
+
+    rm -f "$work_dir/index.json"
+    mv -T "$work_dir" "$IMAGES_DIR/$local_name"
+    echo "$local_name"
+}
+
+function sock_rm(){
+    local force=0 name dir status exit_code=0 attempt
+    local -a names=()
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -f | --force) force=1; shift ;;
+            -h | --help) usage "$0" rm; return 0 ;;
+            -*) log_to_console "ERROR" "rm: unknown option $1"; return 1 ;;
+            *) names+=("$1"); shift ;;
+        esac
+    done
+    [[ ${#names[@]} -gt 0 ]] || { log_to_console "ERROR" "rm: needs a container name. Usage: ./socker rm [-f] NAME..."; return 1; }
+    for name in "${names[@]}"; do
+        if [[ "$name" == */* || "$name" == .* ]]; then
+            log_to_console "ERROR" "rm: invalid container name '$name'"; exit_code=1; continue
+        fi
+        dir="$CONTAINERS_DIR/$name"
+        if [[ ! -d "$dir" ]]; then
+            log_to_console "ERROR" "rm: no such container '$name'"; exit_code=1; continue
+        fi
+        status="$(container_status "$dir")"
+        if [[ "$status" == running ]]; then
+            if [[ $force -eq 0 ]]; then
+                log_to_console "ERROR" "rm: container '$name' is running, use rm -f to stop it"; exit_code=1; continue
+            fi
+            kill_pid "$(<"$dir/pid")"
+            for ((attempt = 0; attempt < 50; attempt++)); do
+                [[ -f "$dir/exitcode" || ! -f "$dir/log" ]] && break
+                sleep 0.1
+            done
+        fi
+        network_disconnect "$name" "$dir" || { exit_code=1; continue; }
+        remove_dir "$dir"
+        echo "$name"
+    done
+    return "$exit_code"
+}
+
+function container_write_resolv(){
+    local merged merged_real etc_dir net keyword address
+    local -a servers=()
+    merged="$1"
+    net="$2"
+
+    [[ "$net" != none ]] || return 0
+    if [[ -r "$RESOLV_SOURCE" ]]; then
+        while read -r keyword address _; do
+            [[ "$keyword" == nameserver && -n "$address" ]] || continue
+            [[ "$net" == bridge && ( "$address" == 127.* || "$address" == ::1 ) ]] && continue
+            servers+=("$address")
+        done < "$RESOLV_SOURCE"
+    fi
+    if [[ ${#servers[@]} -eq 0 ]]; then
+        [[ "$net" == bridge ]] || return 0
+        servers=(8.8.8.8 8.8.4.4)
+    fi
+    merged_real="$(realpath "$merged")"
+    etc_dir="$(realpath -m -- "$merged/etc")"
+    [[ "$etc_dir" == "$merged_real"/* ]] || { log_to_console "ERROR" "_init: /etc of the image leads outside the image, so resolv.conf is not written"; return 1; }
+    mkdir -p "$etc_dir"
+    rm -f "$etc_dir/resolv.conf"
+    printf 'nameserver %s\n' "${servers[@]}" > "$etc_dir/resolv.conf"
+}
+
+function container_init(){
+    local rootfs node container_dir net
+    local -a cmd
+
+    [[ $$ -eq 1 ]] || { log_to_console "ERROR" "_init is internal, use: socker run IMAGE COMMAND"; return 1; }
+    [[ $# -ge 3 ]] || { log_to_console "ERROR" "_init needs ROOTFS CONTAINER_DIR COMMAND..."; return 1; }
+    rootfs="$1"
+    container_dir="$2"
+    cmd=("${@:3}")
+    local -A layers=(
+        ["lower"]="$rootfs"
+        ["upper"]="$container_dir/upper"
+        ["work"]="$container_dir/work"
+        ["merged"]="$container_dir/merged"
+    )
+
+    mkdir "${layers[upper]}"
+    mkdir "${layers[work]}"
+    mkdir "${layers[merged]}"
+
+    mount -t overlay overlay -o lowerdir="${layers[lower]}",upperdir="${layers[upper]}",workdir="${layers[work]}",userxattr "${layers[merged]}"
+    mount -t proc proc "${layers[merged]}/proc"
+    mount -t tmpfs -o mode=755 tmpfs "${layers[merged]}/dev"
+    for node in null zero random urandom tty; do
+        touch "${layers[merged]}/dev/$node"
+        mount --bind "/dev/$node" "${layers[merged]}/dev/$node"
+    done
+
+    net="$(container_read_field "$container_dir" net)"
+    container_write_resolv "${layers[merged]}" "$net"
+    [[ "$net" == host ]] || container_bring_up_interfaces "$container_dir" "$net"
+
+    mkdir -p "${layers[merged]}/.old"
+    cd "${layers[merged]}"
+    pivot_root . .old
+
+    export PATH="$CONTAINER_PATH"
+    export HOME="$CONTAINER_HOME"
+
+    umount -l /.old
+    rmdir /.old
+    exec "${cmd[@]}"
+}
+
+function container_create(){
+    local container_dir name image net cmd started
+    container_dir="$1"
+    name="$2"
+    image="$3"
+    net="$4"
+    cmd="${*:5}"
+    started="$(date +%s)"
+
+    mkdir "$container_dir" 2>/dev/null || { log_to_console "ERROR" "run: container name '$name' is already in use"; return 1; }
+    container_write_field "$container_dir" image "$image"
+    container_write_field "$container_dir" cmd "$cmd"
+    container_write_field "$container_dir" started "$started"
+    container_write_field "$container_dir" net "$net"
+}
+
+function container_discard(){
+    local pid name container_dir
+    pid="$1"
+    name="$2"
+    container_dir="$3"
+
+    kill_pid "$pid"
+    network_disconnect "$name" "$container_dir" || true
+    remove_dir "$container_dir"
+}
+
+function container_wait_for_pid(){
+    local container_dir attempt
+    container_dir="$1"
+
+    for ((attempt = 0; attempt < 50; attempt++)); do
+        [[ -s "$container_dir/pid" ]] && return 0
+        sleep 0.1
+    done
+    return 1
+}
+
+function build_cgroup_scope(){
+    local -n scope_ref="$1"
+    local cpus memory pids whole frac cpus_pct=""
+    cpus="$2"
+    memory="$3"
+    pids="$4"
+
+    [[ -n "$memory" && ! "$memory" =~ ^[1-9][0-9]*[kKmMgG]?$ ]] && { log_to_console "ERROR" "run: --memory needs a size such as 20m, got '$memory'"; return 1; }
+    [[ -n "$pids" && ! "$pids" =~ ^[1-9][0-9]*$ ]] && { log_to_console "ERROR" "run: --pids needs a whole number above 0, got '$pids'"; return 1; }
+    if [[ -n "$cpus" ]]; then
+        [[ "$cpus" =~ ^([0-9]+)(\.([0-9]+))?$ ]] || { log_to_console "ERROR" "run: --cpus needs a number such as 0.5, got '$cpus'"; return 1; }
+        whole="${BASH_REMATCH[1]}"
+        frac="${BASH_REMATCH[3]:-}00"
+        cpus_pct=$((10#$whole * 100 + 10#${frac:0:2}))
+        (( cpus_pct > 0 )) || { log_to_console "ERROR" "run: --cpus must be at least 0.01, got '$cpus'"; return 1; }
+    fi
+
+    scope_ref=()
+    [[ -n "$cpus$memory$pids" ]] || return 0
+    scope_ref=(systemd-run --user --scope --quiet)
+    [[ -n "$cpus_pct" ]] && scope_ref+=(-p "CPUQuota=${cpus_pct}%")
+    [[ -n "$memory" ]] && scope_ref+=(-p "MemoryMax=${memory^^}" -p MemorySwapMax=0)
+    [[ -n "$pids" ]] && scope_ref+=(-p "TasksMax=$pids")
+    scope_ref+=(--)
+}
+
+function check_net(){
+    local net
+    net="$1"
+
+    case "$net" in
+        host) ;;
+        none | bridge) require_tools run ip || return 1 ;;
+        *) log_to_console "ERROR" "run: --net must be host, none or bridge, got '$net'"; return 1 ;;
+    esac
+    if [[ "$net" == bridge && $EUID -ne 0 ]]; then
+        log_to_console "ERROR" "run: --net bridge needs root, because the bridge and the virtual cable live in the host's network. Run it with sudo"
+        return 1
+    fi
+    if [[ "$net" == bridge ]]; then
+        require_tools run nft envsubst iptables || return 1
+    fi
+}
+
+function check_ports(){
+    local net spec host_port
+    local -a specs
+    local -A requested=()
+    net="$1"
+    specs=("${@:2}")
+
+    for spec in "${specs[@]}"; do
+        [[ "$spec" =~ ^[1-9][0-9]{0,4}:[1-9][0-9]{0,4}$ && ${spec%%:*} -le 65535 && ${spec##*:} -le 65535 ]] ||
+            { log_to_console "ERROR" "run: -p needs HOST:CONTAINER, two port numbers from 1 to 65535, got '$spec'"; return 1; }
+    done
+    [[ ${#specs[@]} -eq 0 || "$net" == bridge ]] || { log_to_console "ERROR" "run: -p needs --net bridge, because only then the container has an address of its own"; return 1; }
+    [[ ${#specs[@]} -eq 0 ]] || require_tools run ss || return 1
+    network_check_ports_free "${specs[@]}" || return 1
+    for spec in "${specs[@]}"; do
+        host_port="${spec%%:*}"
+        [[ ! -v requested[$host_port] ]] || { log_to_console "ERROR" "run: host port $host_port is given twice"; return 1; }
+        requested[$host_port]=1
+        ! host_port_is_listening "$host_port" || { log_to_console "ERROR" "run: host port $host_port is already in use on the host"; return 1; }
+    done
+}
+
+function run_detached(){
+    local name container_dir net child
+    local -a unshare_cmd
+    name="$1"
+    container_dir="$2"
+    net="$3"
+    unshare_cmd=("${@:4}")
+
+    (
+        local unshare_pid exit_code=0
+        trap '' HUP
+        "${unshare_cmd[@]}" > "$container_dir/log" 2>&1 < /dev/null &
+        unshare_pid=$!
+        container_write_field "$container_dir" pid "$unshare_pid"
+        wait "$unshare_pid" || exit_code=$?
+        network_disconnect "$name" "$container_dir" || true
+        container_write_field "$container_dir" exitcode "$exit_code"
+    ) > /dev/null 2>&1 < /dev/null &
+
+    container_wait_for_pid "$container_dir" || { log_to_console "ERROR" "run: the container did not start within 5 seconds"; remove_dir "$container_dir"; return 1; }
+    child="$(<"$container_dir/pid")"
+    if [[ "$net" == bridge ]]; then
+        network_connect "$child" "$name" "$container_dir" || { container_discard "$child" "$name" "$container_dir"; return 1; }
+    fi
+    echo "$name"
+}
+
+function run_foreground(){
+    local name container_dir net pid="" exit_code=0
+    local -a unshare_cmd
+    name="$1"
+    container_dir="$2"
+    net="$3"
+    unshare_cmd=("${@:4}")
+
+    trap 'container_discard "$pid" "$name" "$container_dir"; exit 143' TERM
+    trap 'container_discard "$pid" "$name" "$container_dir"; exit 129' HUP
+    trap 'container_discard "$pid" "$name" "$container_dir"; exit 130' INT
+
+    "${unshare_cmd[@]}" <&0 &
+    pid=$!
+    container_write_field "$container_dir" pid "$pid"
+    if [[ "$net" == bridge ]]; then
+        network_connect "$pid" "$name" "$container_dir" || { trap - TERM HUP INT; container_discard "$pid" "$name" "$container_dir"; return 1; }
+    fi
+
+    wait "$pid" || exit_code=$?
+
+    network_disconnect "$name" "$container_dir" || true
+    trap - TERM HUP INT
+    remove_dir "$container_dir"
+    return "$exit_code"
+}
+
+function sock_run(){
+    local container_dir image name rootfs
+    local detach=0 cpus="" memory="" pids="" net="host"
+    local -a cgroup_scope=() cmd net_args=() publish=() unshare_cmd
+    name="sock-$(cat /proc/sys/kernel/random/uuid)"
+
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -n | --name)
+                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                name="$2"; shift 2 ;;
+            --cpus)
+                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                cpus="$2"; shift 2 ;;
+            -m | --memory)
+                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                memory="$2"; shift 2 ;;
+            --pids)
+                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                pids="$2"; shift 2 ;;
+            --net)
+                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                net="$2"; shift 2 ;;
+            -p | --publish)
+                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                publish+=("$2"); shift 2 ;;
+            -d | --detach)
+                detach=1; shift ;;
+            -h | --help)
+                usage "$0" run; return 0 ;;
+            --)
+                shift; break ;;
+            -*)
+                log_to_console "ERROR" "Unknown option: $1"; return 1 ;;
+            *)
+                break ;;
+        esac
+    done
+
+    build_cgroup_scope cgroup_scope "$cpus" "$memory" "$pids" || return 1
+    check_ports "$net" "${publish[@]}" || return 1
+    check_net "$net" || return 1
+
+    image="${1:-}"
+    [[ -n "$image" ]] || { log_to_console "ERROR" "run: image must be specified. Usage: ./socker run [OPTIONS] IMAGE COMMAND [ARG...]"; return 1; }
+
+    cmd=("${@:2}")
+    [[ ${#cmd[@]} -gt 0 ]] || { log_to_console "ERROR" "run: missing command. Usage: ./socker run [OPTIONS] IMAGE COMMAND [ARG...]"; return 1; }
+
+    [[ "$image" != */* && "$image" != .* ]] || { log_to_console "ERROR" "run: invalid image name '$image'"; return 1; }
+
+    rootfs="$IMAGES_DIR/$image/rootfs"
+    [[ -d "$rootfs" ]] || { log_to_console "ERROR" "run: image '$image' not found"; return 1; }
+
+    [[ "$name" != */* && "$name" != .* ]] || { log_to_console "ERROR" "run: invalid container name '$name'"; return 1; }
+    container_dir="$CONTAINERS_DIR/$name"
+
+    container_create "$container_dir" "$name" "$image" "$net" "${cmd[@]}" || return 1
+    [[ ${#publish[@]} -eq 0 ]] || container_write_field "$container_dir" ports "${publish[@]}"
+
+    [[ "$net" != host ]] && net_args=(--net)
+    unshare_cmd=("${cgroup_scope[@]}" unshare --user --map-root-user --pid --uts --ipc --mount "${net_args[@]}" --fork --kill-child -- "$(readlink -f "$0")" _init "$rootfs" "$container_dir" "${cmd[@]}")
+
+    if (( detach )); then
+        run_detached "$name" "$container_dir" "$net" "${unshare_cmd[@]}"
+    else
+        run_foreground "$name" "$container_dir" "$net" "${unshare_cmd[@]}"
+    fi
+}
+
+function main(){
+    local command
+    local -a args
+    [[ $# -eq 0 ]] && { usage "$0"; exit 1; }
+    command="$1"
+    args=("${@:2}")
+
+    case $command in
+        exec|images|logs|ps|pull|rm|run)
+            mkdir -p "$CONTAINERS_DIR" "$IMAGES_DIR"
+            "sock_$command" "${args[@]}" ;;
+        _init)
+            container_init "${args[@]}" ;;
+        -h | --help | help)
+            usage "$0" ;;
+        *)
+            log_to_console "ERROR" "Unrecognized argument: $command"
+            usage "$0" >&2
+            exit 1 ;;
+    esac
+}
+
+################
+##### MAIN #####
+################
+SOCKER_HOME="${SOCKER_HOME:-$HOME/.socker}"
+CONTAINERS_DIR="${CONTAINERS_DIR:-$SOCKER_HOME/containers}"
+IMAGES_DIR="${IMAGES_DIR:-$SOCKER_HOME/images}"
+BRIDGE_NAME="socker0"
+NET_PREFIX="10.0.0"
+# the environment of the first process in a container, and of every command that exec starts in it
+CONTAINER_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+CONTAINER_HOME="/root"
+RESOLV_SOURCE="${SOCKER_RESOLV_CONF:-/etc/resolv.conf}"
+SOCKER_REGISTRY="${SOCKER_REGISTRY:-https://registry-1.docker.io}"
+SOCKER_REGISTRY="${SOCKER_REGISTRY%/}"
+SOCKER_AUTH_URL="${SOCKER_AUTH_URL:-https://auth.docker.io/token}"
+MANIFEST_ACCEPT="application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json"
+REGISTRY_TOKEN=""
+# shellcheck disable=SC2016  # the ${...} words are for envsubst, not for bash
+NFT_PUBLISH_TABLE='table ip ${TABLE} {
+  chain pre {
+    type nat hook prerouting priority dstnat; policy accept;
+    ${PRE_RULES}
+  }
+  chain out {
+    type nat hook output priority dstnat; policy accept;
+    ${OUT_RULES}
+  }
+}'
+# shellcheck disable=SC2016
+NFT_PUBLISH_PRE_RULE='tcp dport ${HOST_PORT} dnat to ${ADDRESS}:${CONTAINER_PORT}'
+# shellcheck disable=SC2016
+NFT_PUBLISH_OUT_RULE='ip daddr != 127.0.0.0/8 fib daddr type local tcp dport ${HOST_PORT} dnat to ${ADDRESS}:${CONTAINER_PORT}'
+
+################
+##### LOGS #####
+################
+declare -A COLORS=(
+  ["red"]="\033[0;31m"
+  ["yellow"]="\033[0;33m"
+  ["blue"]="\033[0;34m"
+  ["orange"]="\033[38;5;214m"
+  ["reset"]="\033[0m"
+)
+
+main "$@"
