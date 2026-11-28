@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y shellcheck bats jq curl python3 iproute2 procps busybox-static
+      - name: shellcheck
+        run: shellcheck socker
+      - name: Allow user namespaces (Ubuntu 24.04 restricts them by default)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: bats
+        run: bats tests/
