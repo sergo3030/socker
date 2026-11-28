@@ -17,8 +17,8 @@ layout as the `infra/github` root of the devops-portfolio repository.
 
 - OpenTofu 1.10 or newer (`tofu version`)
 - `gh auth login` done: the token is read at run time with `gh auth token`
-- `aws login --profile portfolio-bootstrap`: the state is in S3, in the bucket of the
-  devops-portfolio bootstrap root, under the key `socker/github/terraform.tfstate`
+- No cloud login: the state is a local file, `terraform.tfstate` in this folder (see
+  `backend.tf` for how to move it to the S3 bucket of the devops-portfolio root later)
 
 ## Check without credentials
 
@@ -36,7 +36,6 @@ PowerShell:
 
 ```powershell
 $env:GITHUB_TOKEN = (gh auth token)
-$env:AWS_PROFILE = "portfolio-bootstrap"; $env:AWS_REGION = "us-east-1"
 tofu init
 tofu plan -out=tfplan
 tofu apply tfplan
@@ -81,6 +80,22 @@ to use private vulnerability reporting.
 Add its pattern to `allowed_action_patterns` in `variables.tf` in the same change that uses it,
 apply that first, and pin the action to a full commit SHA in the workflow. The polish check
 `tests/task11_polish.bats` fails for an action that is not pinned.
+
+## State
+
+The state is local and is not committed. Copy `terraform.tfstate` somewhere safe after each
+apply, or move it to S3 (`backend.tf`). If it is lost, import the resources again:
+
+```bash
+tofu import github_repository.this socker
+tofu import github_repository_vulnerability_alerts.this socker
+tofu import github_actions_repository_permissions.this socker
+tofu import github_workflow_repository_permissions.this socker
+tofu import github_repository_dependabot_security_updates.this socker
+```
+
+The import ID of each resource is the repository name. Only the first two imports were used in the
+devops-portfolio runbook; the other three are not tried. Reading the plan after an import shows what is missing.
 
 ## Safety
 
