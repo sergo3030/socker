@@ -19,6 +19,14 @@ Thumbs.db
 /tiny/
 /library_alpine_latest/
 
+# OpenTofu working files (the lock file is kept)
+.terraform/
+*.tfplan
+tfplan
+*.tfstate
+*.tfstate.*
+crash.log
+
 # runtime state and scratch files for experiments
 /state/
 /scratch/
