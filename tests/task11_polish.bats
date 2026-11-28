@@ -14,7 +14,8 @@
 #   - README.md has the badge of the CI workflow:
 #       https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg
 #   - .github/workflows/ci.yml runs shellcheck on the script and all the tests, and every action it uses is
-#     pinned to a version (uses: owner/name@VERSION).
+#     pinned to a full commit SHA (uses: owner/name@40-hex-digits), as the repository settings in
+#     infra/github require.
 # The tests check the facts. The words, the layout and the look are up to you.
 
 bats_require_minimum_version 1.5.0
@@ -89,9 +90,10 @@ long_options() {
   grep -Eq 'bats( +-[A-Za-z-]+)* +tests/?( |$)' "$CI"
 }
 
-@test "every action in the CI workflow is pinned to a version" {
+@test "every action in the CI workflow is pinned to a full commit SHA" {
+  local unpinned
   run grep -c 'uses:' "$CI"
   [ "$output" -ge 1 ]
-  run grep -nE 'uses: *[^@[:space:]]+ *$' "$CI"
-  [ "$status" -eq 1 ]   # a line without @VERSION would be printed here
+  unpinned="$(grep -E 'uses:' "$CI" | grep -vE '@[0-9a-f]{40}( |$)' || true)"
+  [ -z "$unpinned" ] || { echo "not pinned to a commit SHA: $unpinned"; false; }
 }
