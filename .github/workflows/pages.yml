@@ -1,13 +1,19 @@
 name: pages
 
-# Builds the site in site/ and publishes it to GitHub Pages. It runs after a push to main that
-# touches the site, and on demand. While the repository is private only the build runs: Pages
-# needs a public repository on this plan, so the deploy job is skipped (see infra/github/README.md).
-# After a deploy, the page that is served is compared byte for byte with the page that was built.
+# Builds the site in site/ and publishes it to GitHub Pages. A pull request that touches the site
+# gets the build and its checks only; a push to main that touches the site, or a run by hand on
+# main, also deploys. Pages needs a public repository on this plan, so a private repository skips
+# the deploy too (see infra/github/README.md). After a deploy, the page that is served is compared
+# byte for byte with the page that was built.
 
 on:
   push:
     branches: [main]
+    paths:
+      - "site/**"
+      - "tests/task12_pages.bats"
+      - ".github/workflows/pages.yml"
+  pull_request:
     paths:
       - "site/**"
       - "tests/task12_pages.bats"
@@ -17,9 +23,11 @@ on:
 permissions:
   contents: read
 
+# Deploys queue one after another and are never cancelled. A pull request has its own group, and a
+# newer push to it cancels the build that is still running.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -56,10 +64,12 @@ jobs:
         run: bats tests/task12_pages.bats
 
       - name: Fingerprint the page that was built
+        if: github.event_name != 'pull_request'
         id: hash
         run: echo "sha256=$(sha256sum site/dist/index.html | cut -d' ' -f1)" >> "${GITHUB_OUTPUT}"
 
       - name: Upload the site
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site/dist
@@ -67,8 +77,8 @@ jobs:
   deploy:
     name: deploy (github-pages)
     needs: build
-    # Skipped while the repository is private.
-    if: ${{ !github.event.repository.private }}
+    # Only from main, never for a pull request, and skipped while the repository is private.
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:

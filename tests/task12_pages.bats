@@ -9,8 +9,9 @@
 #   - The site is built for its address: site https://sergo3030.github.io, base /socker.
 #   - Every diagram in site/public/diagrams is a whole page (doctype, language, title, viewport) that
 #     loads nothing from the web but its fonts, and nothing in the site links to a private claude.ai page.
-#   - .github/workflows/pages.yml pins every action to a full commit SHA, runs only for main or by hand
-#     (never for a pull request), starts read-only, and deploys only while the repository is public.
+#   - .github/workflows/pages.yml pins every action to a full commit SHA and starts read-only. It builds and
+#     checks the site for a pull request that touches it (never with pull_request_target), and deploys only
+#     from main, never for a pull request, and only while the repository is public.
 #   - site/scripts/verify-site.sh passes shellcheck (skipped where shellcheck is not installed).
 #   - Once the site is built (site/dist, or the folder named by SITE_DIST), the landing page has a language,
 #     a title, a description and a viewport; every local link, image and script on it leads to a file of the
@@ -94,10 +95,13 @@ local_targets() {
   [ -z "$unpinned" ] || { echo "not pinned to a commit SHA: $unpinned"; false; }
 }
 
-@test "the pages workflow runs for main or by hand, never for a pull request" {
+@test "the pages workflow builds for pull requests that touch the site, never with pull_request_target" {
   grep -Eq '^ +branches: *\[ *main *\]' "$PAGES"
   grep -Eq '^ +workflow_dispatch:' "$PAGES"
-  run grep -E '^ +pull_request(_target)?:' "$PAGES"
+  # a pull request runs the build only when it changes the site
+  sed -n '/^  pull_request:/,/^  [a-z_]*:$/p' "$PAGES" | grep -Eq '^ +- "site/\*\*"'
+  # pull_request_target would run with a write token on code from a fork
+  run grep -E '^ +pull_request_target:' "$PAGES"
   [ "$status" -eq 1 ]
 }
 
@@ -113,8 +117,12 @@ local_targets() {
   sed -n '/^  deploy:/,$p' "$PAGES" | grep -Eq '^ +id-token: write'
 }
 
-@test "the pages workflow deploys only while the repository is public" {
-  sed -n '/^  deploy:/,/^    steps:/p' "$PAGES" | grep -Eq "if: .*!github\.event\.repository\.private"
+@test "the pages workflow deploys only from main, never for a pull request, and only while public" {
+  local cond
+  cond="$(sed -n '/^  deploy:/,/^    steps:/p' "$PAGES" | grep -E '^ +if:')"
+  [[ "$cond" == *"github.event_name != 'pull_request'"* ]]
+  [[ "$cond" == *"github.ref == 'refs/heads/main'"* ]]
+  [[ "$cond" == *'!github.event.repository.private'* ]]
 }
 
 @test "the verify script passes shellcheck" {
