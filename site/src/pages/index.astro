@@ -1,0 +1,21 @@
+---
+import Base from '../layouts/Base.astro';
+import Hero from '../components/Hero.astro';
+import HowItWorks from '../components/HowItWorks.astro';
+import RunIt from '../components/RunIt.astro';
+import Diagrams from '../components/Diagrams.astro';
+import Footer from '../components/Footer.astro';
+---
+
+<Base
+  title="socker: a container runtime in Bash"
+  description="socker runs containers from scratch in 1,167 lines of Bash: namespaces, pivot_root, overlayfs, cgroup limits and a network with NAT, each step drawn."
+>
+  <main>
+    <Hero />
+    <HowItWorks />
+    <RunIt />
+    <Diagrams />
+  </main>
+  <Footer />
+</Base>

@@ -1,0 +1,91 @@
+---
+import { Image } from 'astro:assets';
+import networkModes from '../assets/diagrams/network-modes.png';
+import natPorts from '../assets/diagrams/nat-and-ports.png';
+import runMap from '../assets/diagrams/run-map.png';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+// Each diagram is one self-contained page in public/diagrams/.
+const cards = [
+  {
+    href: `${base}/diagrams/network-modes.html`,
+    img: networkModes,
+    title: 'Container network modes',
+    text: 'What <code>--net host</code>, <code>none</code> and <code>bridge</code> do to a container, step by step.',
+    meta: ['3 modes', 'isometric'],
+  },
+  {
+    href: `${base}/diagrams/nat-and-ports.html`,
+    img: natPorts,
+    title: 'NAT and published ports',
+    text: 'How a container on the bridge reaches the outside, and how <code>-p</code> lets traffic back in.',
+    meta: ['way out', 'way in'],
+  },
+  {
+    href: `${base}/diagrams/run-map.html`,
+    img: runMap,
+    title: 'Run map',
+    text: 'What <code>socker run</code> creates and removes, one step at a time, at five stages of the build.',
+    meta: ['5 stages', 'step by step'],
+  },
+];
+---
+
+<section id="diagrams" aria-labelledby="diagrams-title" class="border-t border-line">
+  <div class="mx-auto w-full max-w-[1320px] px-5 py-24 md:px-8 md:py-32">
+    <div class="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:items-end md:gap-12">
+      <div>
+        <p data-reveal class="font-mono text-[13px] font-medium uppercase tracking-[0.14em] text-ink-2">[04/04] diagrams</p>
+        <h2 id="diagrams-title" data-reveal class="mt-4 text-[40px] font-semibold leading-[1.02] tracking-[-0.035em] text-balance md:text-6xl">
+          Every step, drawn.
+        </h2>
+      </div>
+      <p data-reveal class="max-w-md text-lg leading-relaxed text-ink-2 md:justify-self-end">
+        Animated diagrams you can step through. Each step names the function or command that does it.
+      </p>
+    </div>
+
+    <ul class="mt-14 grid grid-cols-1 gap-6 md:mt-20 md:grid-cols-3">
+      {
+        cards.map((c) => (
+          <li data-card>
+            <a
+              href={c.href}
+              class="group flex h-full flex-col rounded-3xl border border-line bg-surface p-3 transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[0_24px_40px_-28px_rgba(29,27,82,0.45)]"
+            >
+              <div class="overflow-hidden rounded-2xl border border-line bg-[#f3f4f8]">
+                <Image
+                  src={c.img}
+                  widths={[480, 800, 1200]}
+                  sizes="(max-width: 768px) 92vw, 410px"
+                  alt=""
+                  loading="lazy"
+                  class="h-auto w-full transition-transform duration-500 ease-(--ease-out-soft) group-hover:scale-[1.03]"
+                />
+              </div>
+              <div class="flex flex-1 flex-col px-3 pb-3 pt-5">
+                <h3 class="text-xl font-semibold tracking-tight">{c.title}</h3>
+                <p
+                  class="mt-2 text-[16px] leading-relaxed text-ink-2 [&_code]:font-mono [&_code]:text-[0.9em] [&_code]:text-ink"
+                  set:html={c.text}
+                />
+                <p class="mt-4 flex flex-wrap gap-2 font-mono text-[12px] text-ink-2">
+                  {c.meta.map((m) => (
+                    <span class="rounded-full border border-line bg-canvas px-2.5 py-1">{m}</span>
+                  ))}
+                </p>
+                <span class="mt-auto inline-flex items-center gap-2 pt-6 font-semibold">
+                  Open the diagram
+                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" class="transition-transform duration-200 group-hover:translate-x-1">
+                    <path d="M3 8h10M9 4l4 4-4 4" />
+                  </svg>
+                </span>
+              </div>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>

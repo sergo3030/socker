@@ -1,0 +1,119 @@
+---
+import { Image } from 'astro:assets';
+import mascot from '../assets/mascot-cutout.webp';
+import DotGrid from './react/DotGrid';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const repo = 'https://github.com/sergo3030/socker';
+const letters = ['S', 'O', 'C', 'K', 'E', 'R'];
+
+// What socker builds a container from. Each tag is placed around the mascot.
+const tags = [
+  { label: 'namespaces', color: 'bg-cube text-white', pos: 'left-[-6%] top-[18%]', arrow: 'text-cube' },
+  { label: 'pivot_root', color: 'bg-sun text-ink', pos: 'right-[-24%] top-[16%]', arrow: 'text-sun' },
+  { label: 'overlayfs', color: 'bg-grape text-ink', pos: 'left-[-16%] top-[58%]', arrow: 'text-grape' },
+  { label: 'cgroups v2', color: 'bg-ember text-ink', pos: 'right-[-14%] top-[52%]', arrow: 'text-ember' },
+  { label: 'nftables', color: 'bg-ink text-white', pos: 'right-[2%] bottom-[2%]', arrow: 'text-ink' },
+];
+---
+
+<section data-hero class="relative isolate flex min-h-dvh flex-col overflow-clip">
+  <div class="absolute inset-0 -z-10" aria-hidden="true">
+    <DotGrid
+      client:idle
+      dotSize={3}
+      gap={22}
+      baseColor="#c9c5b9"
+      activeColor="#fd7932"
+      proximity={130}
+      shockRadius={220}
+      shockStrength={3}
+      glow={0}
+      fade={0}
+      className="h-full w-full"
+    />
+  </div>
+
+  <header data-enter="nav" class="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-4 px-5 pt-5 md:px-8">
+    <a href={`${base}/`} class="flex items-center gap-2.5 rounded-lg font-semibold tracking-tight" aria-label="socker, home">
+      <img src={`${base}/favicon.svg`} alt="" width="30" height="30" />
+      <span class="text-lg">socker</span>
+    </a>
+    <nav aria-label="Sections" class="hidden items-center gap-1 rounded-full border border-line bg-surface/80 p-1 text-sm font-medium backdrop-blur md:flex">
+      <a class="rounded-full px-4 py-2 transition-colors hover:bg-canvas" href="#how">How it works</a>
+      <a class="rounded-full px-4 py-2 transition-colors hover:bg-canvas" href="#run">Run it</a>
+      <a class="rounded-full px-4 py-2 transition-colors hover:bg-canvas" href="#diagrams">Diagrams</a>
+    </nav>
+    <a
+      href={repo}
+      class="inline-flex min-h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-semibold text-white transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0"
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
+      GitHub
+    </a>
+  </header>
+
+  <div id="main" class="relative mx-auto grid w-full max-w-[1320px] flex-1 grid-rows-[auto_1fr_auto] px-5 pb-6 pt-8 md:px-8 md:pt-10">
+    <div class="flex items-start justify-between gap-6">
+      <p data-enter="copy" class="font-mono text-[13px] font-medium uppercase tracking-[0.14em] text-ink-2">
+        [01/04] a container runtime in Bash
+      </p>
+      <p data-enter="copy" class="hidden text-right md:block">
+        <span class="block font-sans text-5xl font-semibold leading-none tracking-tight">174</span>
+        <span class="mt-2 block font-mono text-[13px] text-ink-2">bats tests, green in CI</span>
+      </p>
+    </div>
+
+    <div class="relative flex items-center justify-center py-6 md:py-0">
+      <h1 class="relative w-full select-none text-center">
+        <span class="sr-only">socker: a container runtime in 1,167 lines of Bash</span>
+        <span aria-hidden="true" class="font-pixel block text-[23vw] leading-[0.82] tracking-[-0.02em] text-ink md:text-[min(19vw,17.5rem)]">
+          {letters.map((l) => <span data-letter data-enter class="inline-block">{l}</span>)}
+        </span>
+      </h1>
+      <div class="pointer-events-none absolute left-1/2 top-1/2 w-[min(54vw,22rem)] -translate-x-1/2 -translate-y-[46%] md:w-[min(30vw,23rem)]">
+        <div data-enter="mascot" class="relative">
+          <Image
+            src={mascot}
+            widths={[320, 480, 720]}
+            sizes="(max-width: 768px) 54vw, 23rem"
+            alt="The socker mascot: a yellow sock puppet with big eyes and a purple cuff"
+            loading="eager"
+            fetchpriority="high"
+            class="h-auto w-full drop-shadow-[0_28px_28px_rgba(29,27,82,0.18)]"
+          />
+          {tags.map((t, i) => (
+            <span data-enter="tag" class:list={['absolute items-center gap-1.5', t.pos, i > 2 ? 'hidden md:inline-flex' : 'inline-flex']}>
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" class:list={[t.arrow, '-mr-1 -mt-4 rotate-[-8deg]']} fill="currentColor"><path d="M2 1.5 14 6.4 8.6 8.1 6.7 13.8z"></path></svg>
+              <span class:list={['rounded-full px-3 py-1.5 font-mono text-[13px] font-medium shadow-[0_6px_14px_-6px_rgba(29,27,82,0.35)]', t.color]}>{t.label}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+
+    <div class="grid items-end gap-6 md:grid-cols-[minmax(0,1fr)_auto]">
+      <div class="max-w-xl">
+        <p data-enter="copy" class="text-lg leading-relaxed text-ink-2 md:text-xl">
+          <strong class="font-semibold text-ink">Containers from scratch, in 1,167 lines of Bash.</strong>{' '}
+          Namespaces, its own root filesystem, a writable layer, cgroup limits and a network with NAT, small enough to read in one sitting.
+        </p>
+        <div data-enter="copy" class="mt-6 flex flex-col gap-3 sm:flex-row">
+          <a
+            href={repo}
+            class="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ember px-6 font-semibold text-ink transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0"
+            >Read the source</a
+          >
+          <a
+            href="#run"
+            class="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border-[1.5px] border-ink px-6 font-semibold transition-colors duration-150 hover:bg-ink hover:text-white"
+            >See it run</a
+          >
+        </div>
+      </div>
+      <p data-enter="copy" class="font-mono text-[13px] leading-6 text-ink-2 md:text-right">
+        run · exec · ps · logs · rm · images · pull<br />MIT licence
+      </p>
+    </div>
+  </div>
+</section>

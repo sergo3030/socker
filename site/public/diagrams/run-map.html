@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="What socker run creates, and in what order, for tasks 3 to 7.">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<style>:root{color-scheme:light}body{margin:0}</style>
+</head>
+<body>
+<title>Socker Run Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: one page, one tab per task. Each tab holds one fixed map (see maps/). */
+:root{
+  --bg:#f3f5f8; --card:#ffffff; --fg:#14171f; --fg2:#4a5262; --muted:#626a7c;
+  --line:#d9dde5; --line2:#b9c0cd; --line3:#8f98a9;
+  --accent:#1d4ed8; --accent-bg:#e3ebff; --accent-line:#8fb0ff;
+  --sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f131a; --card:#171c26; --fg:#e8ebf2; --fg2:#aab2c2; --muted:#8f98aa;
+  --line:#272e3b; --line2:#3a4354; --line3:#566178;
+  --accent:#8fb2ff; --accent-bg:#1c2a4d; --accent-line:#3b5fb8; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f131a; --card:#171c26; --fg:#e8ebf2; --fg2:#aab2c2; --muted:#8f98aa;
+  --line:#272e3b; --line2:#3a4354; --line3:#566178;
+  --accent:#8fb2ff; --accent-bg:#1c2a4d; --accent-line:#3b5fb8; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.5;
+  padding-block:20px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+*{box-sizing:border-box}
+.wrap{max-width:760px;margin:0 auto}
+h1{font-size:22px;font-weight:500;margin:0 0 4px;letter-spacing:-.01em}
+.lead{margin:0 0 14px;color:var(--fg2);max-width:62ch}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.tab{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--line2);background:var(--card);color:var(--fg);cursor:pointer}
+.tab:hover{border-color:var(--line3)}
+.tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tab[aria-selected="true"]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent)}
+.panel-intro{margin:0 0 14px;color:var(--fg2);max-width:62ch}
+code{font-family:var(--mono);font-size:.92em}
+.rmap{--m-bg:var(--bg);--m-card:var(--card);--m-fg:var(--fg);--m-fg2:var(--fg2);--m-muted:var(--muted);
+  --m-line:var(--line);--m-line2:var(--line2);--m-line3:var(--line3);
+  --m-accent:var(--accent);--m-accent-bg:var(--accent-bg);--m-accent-line:var(--accent-line);
+  --m-sans:var(--sans);--m-mono:var(--mono)}
+/* Look layer of the run maps. Every rule is scoped under .rmap, and every colour is a --m-* token.
+   The host page (the standalone map page, or the field guide) maps its own colours onto these tokens:
+   --m-bg --m-card --m-fg --m-fg2 --m-muted --m-line --m-line2 --m-line3 --m-accent --m-accent-bg --m-accent-line
+   --m-sans --m-mono */
+.rmap{font-family:var(--m-sans);font-size:14px;line-height:1.5;color:var(--m-fg)}
+.rmap *{box-sizing:border-box}
+.rmap .zs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.rmap .zc{font-size:12px;padding:3px 10px;border-radius:8px;border:1px dashed var(--m-line2);color:var(--m-muted);transition:background .3s,color .3s,border-color .3s}
+.rmap .zc.on{background:var(--m-accent-bg);border:1px solid var(--m-accent-line);color:var(--m-accent)}
+.rmap .cap{height:176px;background:var(--m-card);border:1px solid var(--m-line);border-radius:12px;padding:10px 14px;margin:0 0 10px;overflow:hidden}
+.rmap .cap .h{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.rmap .cap .ttl{font-size:15px;font-weight:500}
+.rmap .cap .n{font-size:12px;color:var(--m-muted);white-space:nowrap}
+.rmap .cap .code{font-family:var(--m-mono);font-size:12px;height:40px;margin:6px 0;overflow:hidden;overflow-wrap:anywhere}
+.rmap .cap .why{font-size:14px;line-height:1.5;color:var(--m-fg2);height:66px;overflow:hidden}
+.rmap .ctl{display:flex;align-items:center;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+.rmap .ctl button{width:36px;height:34px;display:inline-flex;align-items:center;justify-content:center;background:var(--m-card);color:var(--m-fg);border:1px solid var(--m-line2);border-radius:8px;cursor:pointer;padding:0}
+.rmap .ctl button:hover{border-color:var(--m-line3)}
+.rmap .ctl button:focus-visible,.rmap .ctl input:focus-visible{outline:2px solid var(--m-accent);outline-offset:2px}
+.rmap .ctl button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.rmap .ctl input[type=range]{flex:1;min-width:120px;accent-color:var(--m-accent)}
+.rmap .mapwrap{overflow-x:auto;border:1px solid var(--m-line);border-radius:12px;background:var(--m-card)}
+.rmap .mapwrap svg{display:block;width:100%;min-width:640px;height:auto}
+.rmap .zr{fill:none;stroke:var(--m-line2);stroke-width:1;stroke-dasharray:4 3}
+.rmap .zr.acc{stroke:var(--m-accent-line);transition:stroke .4s}
+.rmap .zr.off{stroke:var(--m-line);opacity:.6}
+.rmap .zl{font-size:12px;fill:var(--m-muted)}
+.rmap .nr{stroke-width:1;transition:fill .4s,stroke .4s,opacity .4s}
+.rmap .st-n .nr{fill:none;stroke:var(--m-line2);stroke-dasharray:4 3}
+.rmap .st-r .nr{fill:var(--m-bg);stroke:var(--m-line3)}
+.rmap .st-w .nr{fill:var(--m-accent-bg);stroke:var(--m-accent);stroke-width:1.5}
+.rmap .st-g .nr{fill:none;stroke:var(--m-line);stroke-dasharray:2 3}
+.rmap .grp .nr{fill:none}
+.rmap .nt{font-size:14px;font-weight:500;fill:var(--m-fg);transition:fill .4s}
+.rmap .ns{font-size:12px;fill:var(--m-fg2);transition:fill .4s}
+.rmap .ng{font-size:11px;font-family:var(--m-mono);fill:var(--m-muted)}
+.rmap .st-n .nt,.rmap .st-n .ns{fill:var(--m-muted)}
+.rmap .st-g .nt{fill:var(--m-muted);text-decoration:line-through}
+.rmap .st-g .ns{fill:var(--m-muted)}
+.rmap .st-w .nt,.rmap .st-w .ns,.rmap .st-w .ng{fill:var(--m-accent)}
+.rmap .arr{stroke:var(--m-line3);stroke-width:1;fill:none}
+.rmap .leg{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0 0;font-size:12px;color:var(--m-fg2)}
+.rmap .leg span{display:inline-flex;align-items:center;gap:6px}
+.rmap .sw{width:16px;height:12px;border-radius:3px;border:1px solid var(--m-line3);display:inline-block}
+.rmap .sw.n{border-style:dashed;border-color:var(--m-line2)}
+.rmap .sw.r{background:var(--m-bg)}
+.rmap .sw.w{background:var(--m-accent-bg);border:1.5px solid var(--m-accent)}
+.rmap .sw.g{border-style:dotted;border-color:var(--m-line2)}
+.rmap .note{margin:14px 0 0;font-size:13px;color:var(--m-fg2);max-width:70ch}
+.rmap code{font-family:var(--m-mono);font-size:.92em}
+@media (max-width:520px){.rmap .cap{height:300px}.rmap .cap .code{height:64px}.rmap .cap .why{height:140px}}
+</style>
+<div class="wrap">
+ <h1>Socker run map</h1>
+ <p class="lead">What <code>socker run</code> creates and removes, one step at a time. Pick the task. Every box stays in place; only its state changes.</p>
+ <div class="tabs" role="tablist" aria-label="Task">
+  <button class="tab" role="tab" id="tab-task3" aria-controls="panel-task3" type="button"></button>
+  <button class="tab" role="tab" id="tab-task4" aria-controls="panel-task4" type="button"></button>
+  <button class="tab" role="tab" id="tab-task5" aria-controls="panel-task5" type="button"></button>
+  <button class="tab" role="tab" id="tab-task6" aria-controls="panel-task6" type="button"></button>
+  <button class="tab" role="tab" id="tab-task7" aria-controls="panel-task7" type="button"></button>
+ </div>
+ <section id="panel-task3" role="tabpanel" aria-labelledby="tab-task3">
+  <p class="panel-intro" id="intro-task3"></p>
+  <div id="map-task3"></div>
+ </section>
+ <section id="panel-task4" role="tabpanel" aria-labelledby="tab-task4" hidden>
+  <p class="panel-intro" id="intro-task4"></p>
+  <div id="map-task4"></div>
+ </section>
+ <section id="panel-task5" role="tabpanel" aria-labelledby="tab-task5" hidden>
+  <p class="panel-intro" id="intro-task5"></p>
+  <div id="map-task5"></div>
+ </section>
+ <section id="panel-task6" role="tabpanel" aria-labelledby="tab-task6" hidden>
+  <p class="panel-intro" id="intro-task6"></p>
+  <div id="map-task6"></div>
+ </section>
+ <section id="panel-task7" role="tabpanel" aria-labelledby="tab-task7" hidden>
+  <p class="panel-intro" id="intro-task7"></p>
+  <div id="map-task7"></div>
+ </section>
+</div>
+<script>
+/* Layout layer of the run maps. rmapCreate(hostElement, config) builds the whole widget inside hostElement:
+   zone strip, caption box, controls, one fixed SVG map and a legend.
+   Rule: nothing is ever added or removed while stepping. Each node only changes state:
+   n = not yet, r = exists, w = doing now, g = gone. A step is {z, t, c, w, set, act, sub}:
+   z zone id, t title, c command line, w explanation, set {node: state} (kept for later steps),
+   act [nodes that are doing something in this step], sub {node: text} (kept for later steps). */
+(function () {
+  'use strict';
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var TAG = { n: 'Not yet', r: 'Exists', w: 'Doing now', g: 'Gone' };
+  var ICON = {
+    first: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v10M13 3L6 8l7 5z"/></svg>',
+    prev: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>',
+    play: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3l8 5-8 5z"/></svg>',
+    pause: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10M11 3v10"/></svg>',
+    next: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>'
+  };
+  var uid = 0;
+
+  function h(tag, cls, parent, text) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text !== undefined) { e.textContent = text; }
+    if (parent) { parent.appendChild(e); }
+    return e;
+  }
+  function s(tag, attrs, parent) {
+    var e = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) { if (Object.prototype.hasOwnProperty.call(attrs, k)) { e.setAttribute(k, attrs[k]); } }
+    if (parent) { parent.appendChild(e); }
+    return e;
+  }
+  function t(parent, cls, x, y, str, anchor) {
+    var e = s('text', { 'class': cls, x: x, y: y }, parent);
+    if (anchor) { e.setAttribute('text-anchor', anchor); }
+    e.textContent = str;
+    return e;
+  }
+
+  window.rmapCreate = function (host, cfg) {
+    var id = ++uid;
+    var steps = cfg.steps, cur = 0, timer = null;
+    host.className = 'rmap';
+    host.textContent = '';
+
+    var zs = h('div', 'zs', host), zEls = {};
+    cfg.zones.forEach(function (z) { zEls[z.id] = h('span', 'zc', zs, z.label); });
+
+    var cap = h('div', 'cap', host);
+    var head = h('div', 'h', cap);
+    var ttl = h('span', 'ttl', head), cnt = h('span', 'n', head);
+    var code = h('div', 'code', cap), why = h('div', 'why', cap);
+
+    var ctl = h('div', 'ctl', host);
+    function button(label, icon) {
+      var b = h('button', '', ctl);
+      b.type = 'button';
+      b.setAttribute('aria-label', label);
+      b.innerHTML = icon;
+      return b;
+    }
+    var bFirst = button('First step', ICON.first), bPrev = button('Previous step', ICON.prev);
+    var bPlay = button('Play or pause', ICON.play), bNext = button('Next step', ICON.next);
+    var sl = h('input', '', ctl);
+    sl.type = 'range'; sl.min = 0; sl.max = steps.length - 1; sl.value = 0; sl.step = 1;
+    sl.setAttribute('aria-label', 'Step');
+
+    var wrap = h('div', 'mapwrap', host);
+    var svg = s('svg', { viewBox: '0 0 ' + cfg.viewBox[0] + ' ' + cfg.viewBox[1], role: 'img', 'aria-label': cfg.aria }, wrap);
+    var mid = 'rmap-ah-' + id;
+    var defs = s('defs', {}, svg);
+    var marker = s('marker', { id: mid, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' }, defs);
+    s('path', { d: 'M2 1L8 5L2 9', fill: 'none', stroke: 'context-stroke', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, marker);
+
+    var boxEls = [];
+    cfg.boxes.forEach(function (b) {
+      var r = s('rect', { 'class': 'zr', x: b.x, y: b.y, width: b.w, height: b.h, rx: 12 }, svg);
+      t(svg, 'zl', b.lx, b.ly, b.label);
+      boxEls.push({ el: r, watch: b.watch });
+    });
+    (cfg.arrows || []).forEach(function (a) {
+      s('line', { 'class': 'arr', x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, 'marker-end': 'url(#' + mid + ')' }, svg);
+    });
+
+    var G = {};
+    cfg.nodes.forEach(function (n) {
+      var g = s('g', { 'class': 'st-n' + (n.group ? ' grp' : '') }, svg);
+      s('rect', { 'class': 'nr', x: n.x, y: n.y, width: n.w, height: n.h, rx: n.chip ? 6 : 8 }, g);
+      var o = { g: g, n: n };
+      if (n.group) {
+        o.title = t(g, 'nt', n.x + 10, n.y + 17, n.t);
+        o.tag = t(g, 'ng', n.x + n.w - 10, n.y + 16, '', 'end');
+      } else if (n.chip) {
+        o.title = t(g, 'nt', n.x + 10, n.y + 18, n.t);
+        o.tag = t(g, 'ng', n.x + n.w - 8, n.y + 17, '', 'end');
+      } else {
+        var compact = n.h < 58;
+        o.title = t(g, 'nt', n.x + 8, n.y + (compact ? 16 : 18), n.t);
+        o.sub = t(g, 'ns', n.x + 8, n.y + (compact ? 31 : 35), n.s);
+        o.tag = t(g, 'ng', n.x + 8, n.y + n.h - (compact ? 6 : 10), '');
+      }
+      G[n.id] = o;
+    });
+
+    var leg = h('div', 'leg', host);
+    [['n', 'Not yet'], ['r', 'Exists'], ['w', 'Doing now'], ['g', 'Gone']].forEach(function (p) {
+      var sp = h('span', '', leg);
+      h('i', 'sw ' + p[0], sp);
+      sp.appendChild(document.createTextNode(p[1]));
+    });
+    if (cfg.note) { var note = h('p', 'note', host); note.innerHTML = cfg.note; }
+
+    function calc(i) {
+      var st = {}, sub = {}, j, k;
+      for (j = 0; j <= i; j++) {
+        for (k in steps[j].set) { if (Object.prototype.hasOwnProperty.call(steps[j].set, k)) { st[k] = steps[j].set[k]; } }
+        for (k in steps[j].sub) { if (Object.prototype.hasOwnProperty.call(steps[j].sub, k)) { sub[k] = steps[j].sub[k]; } }
+      }
+      return { st: st, sub: sub, act: steps[i].act };
+    }
+
+    function render(i) {
+      cur = i;
+      var st = steps[i], c = calc(i);
+      ttl.textContent = st.t;
+      cnt.textContent = 'Step ' + (i + 1) + ' of ' + steps.length;
+      code.textContent = st.c;
+      why.textContent = st.w;
+      cfg.zones.forEach(function (z) { zEls[z.id].className = 'zc' + (st.z === z.id ? ' on' : ''); });
+      cfg.nodes.forEach(function (n) {
+        var base = c.st[n.id] || 'n';
+        var d = c.act.indexOf(n.id) >= 0 ? 'w' : base;
+        var o = G[n.id];
+        o.g.setAttribute('class', 'st-' + d + (n.group ? ' grp' : ''));
+        if (o.sub) { o.sub.textContent = c.sub[n.id] || n.s; }
+        o.tag.textContent = TAG[d];
+      });
+      boxEls.forEach(function (b) {
+        if (b.watch) { b.el.setAttribute('class', 'zr ' + ((c.st[b.watch] || 'n') === 'r' ? 'acc' : 'off')); }
+      });
+      sl.value = i;
+    }
+
+    // The caption box must never clip and never change size while stepping. So measure the longest
+    // command line and the longest explanation over ALL steps, and fix the two boxes to those heights.
+    // Measuring needs a visible host (a hidden tab measures 0), so fit() runs again when it is shown.
+    var fitting = false, fitted = false;
+    function fit() {
+      if (fitting || host.offsetParent === null) { return; }
+      fitting = true;
+      cap.style.height = 'auto'; head.style.height = 'auto'; code.style.height = 'auto'; why.style.height = 'auto';
+      var mh = 0, mc = 0, mw = 0;
+      steps.forEach(function (st, i) {
+        ttl.textContent = st.t; cnt.textContent = 'Step ' + (i + 1) + ' of ' + steps.length;
+        code.textContent = st.c; why.textContent = st.w;
+        mh = Math.max(mh, head.offsetHeight); mc = Math.max(mc, code.offsetHeight); mw = Math.max(mw, why.offsetHeight);
+      });
+      head.style.height = mh + 'px'; code.style.height = mc + 'px'; why.style.height = mw + 'px';
+      fitted = true; fitting = false;
+      render(cur);
+    }
+    var fitTimer = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(fitTimer);
+      fitTimer = setTimeout(fit, 150);
+    });
+    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
+
+    function stop() {
+      if (timer) { clearInterval(timer); timer = null; }
+      bPlay.innerHTML = ICON.play;
+    }
+    function play() {
+      if (cur >= steps.length - 1) { render(0); }
+      bPlay.innerHTML = ICON.pause;
+      timer = setInterval(function () {
+        if (cur >= steps.length - 1) { stop(); return; }
+        render(cur + 1);
+      }, 4200);
+    }
+    function autoplay() {
+      if (!fitted) { fit(); }
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce) { return; }
+      setTimeout(function () { if (cur === 0 && !timer && host.offsetParent !== null) { play(); } }, 1200);
+    }
+
+    bFirst.onclick = function () { stop(); render(0); };
+    bPrev.onclick = function () { stop(); if (cur > 0) { render(cur - 1); } };
+    bNext.onclick = function () { stop(); if (cur < steps.length - 1) { render(cur + 1); } };
+    bPlay.onclick = function () { if (timer) { stop(); } else { play(); } };
+    sl.oninput = function () { stop(); render(parseInt(sl.value, 10)); };
+
+    render(0);
+    fit();
+    return { go: render, stop: stop, play: play, autoplay: autoplay, fit: fit, steps: steps.length, host: host, svg: svg, slider: sl };
+  };
+})();
+/* Content layer: the task 3 map (root filesystem with pivot_root). Matches sock_init at the end of task 3. */
+var TASK3 = {
+  key: 'task3',
+  tab: 'Task 3: root filesystem',
+  title: 'Socker run map: task 3',
+  intro: 'What <code>./socker run tiny echo hi</code> creates and removes when the image folder itself becomes the root. Every box stays in place; only its state changes.',
+  aria: 'Fixed map of processes, namespaces, folders and mounts created by socker run in task 3',
+  viewBox: [680, 372],
+  zones: [
+    { id: 'host', label: 'On the host' },
+    { id: 'ns', label: 'New namespaces, host files visible' },
+    { id: 'img', label: 'New namespaces, / is the image' }
+  ],
+  boxes: [
+    { x: 8, y: 8, w: 664, h: 108, label: 'Host', lx: 20, ly: 26 },
+    { x: 8, y: 140, w: 664, h: 216, label: 'New namespaces, made by unshare', lx: 20, ly: 158, watch: 'mnt' }
+  ],
+  arrows: [
+    { x1: 150, y1: 67, x2: 168, y2: 67 },
+    { x1: 235, y1: 100, x2: 235, y2: 138 }
+  ],
+  nodes: [
+    { id: 'run', x: 20, y: 36, w: 130, h: 62, t: 'sock_run', s: 'host PID 4100' },
+    { id: 'unz', x: 170, y: 36, w: 130, h: 62, t: 'unshare', s: 'host PID 4101' },
+    { id: 'img', x: 320, y: 36, w: 210, h: 62, t: 'Image folder', s: '~/.socker/images/tiny/rootfs' },
+    { id: 'old', x: 550, y: 36, w: 110, h: 62, t: '.old folder', s: 'on disk' },
+    { id: 'user', x: 20, y: 168, w: 120, h: 26, t: 'user', chip: 1 },
+    { id: 'pid', x: 150, y: 168, w: 120, h: 26, t: 'pid', chip: 1 },
+    { id: 'uts', x: 280, y: 168, w: 120, h: 26, t: 'uts', chip: 1 },
+    { id: 'ipc', x: 410, y: 168, w: 120, h: 26, t: 'ipc', chip: 1 },
+    { id: 'mnt', x: 540, y: 168, w: 120, h: 26, t: 'mnt', chip: 1 },
+    { id: 'child', x: 20, y: 206, w: 200, h: 62, t: 'Process inside', s: 'host PID 4102, PID 1 inside' },
+    { id: 'root', x: 240, y: 206, w: 200, h: 62, t: '/ (the root)', s: 'what the process sees as /' },
+    { id: 'bind', x: 460, y: 206, w: 200, h: 62, t: 'Bind mount', s: 'rootfs mounted on itself' },
+    { id: 'proc', x: 20, y: 282, w: 200, h: 62, t: '/proc mount', s: 'this PID namespace only' },
+    { id: 'dev', x: 240, y: 282, w: 200, h: 62, t: '/dev', s: 'tmpfs + 5 device files' },
+    { id: 'oldm', x: 460, y: 282, w: 200, h: 62, t: 'Old root at /.old', s: "the host's root, parked" }
+  ],
+  steps: [
+    { z: 'host', t: 'You run it', c: './socker run tiny echo hi', w: 'One bash process on the host, in the host namespaces. The function sock_run is running.', set: { run: 'r', img: 'r' }, act: ['run'], sub: { run: 'running' } },
+    { z: 'host', t: 'sock_run checks the image', c: 'rootfs="$SOCKER_HOME/images/tiny/rootfs"; [[ -d "$rootfs" ]]', w: 'It only checks that the image folder exists. Nothing is created yet.', set: {}, act: ['run', 'img'], sub: { run: 'checking', img: 'exists, only read' } },
+    { z: 'ns', t: 'unshare creates 5 namespaces', c: 'unshare --user --map-root-user --pid --uts --ipc --mount --fork -- ./socker _init ...', w: 'The kernel creates five new namespaces. With --fork, the child is the first process in the new PID namespace: PID 1 inside, 4102 on the host.', set: { unz: 'r', user: 'r', pid: 'r', uts: 'r', ipc: 'r', mnt: 'r', child: 'r', root: 'r' }, act: ['unz', 'user', 'pid', 'uts', 'ipc', 'mnt', 'child'], sub: { run: 'waiting', unz: 'made namespaces', child: 'forked, PID 1 inside', root: 'host root (inherited)' } },
+    { z: 'ns', t: 'The script runs again as _init', c: 'socker _init "$rootfs" echo hi      # [[ $$ -eq 1 ]]', w: 'The child starts this same script as _init. The guard checks that $$ is 1, which is true only inside the new PID namespace.', set: {}, act: ['child'], sub: { unz: 'waiting', child: 're-runs socker as _init' } },
+    { z: 'ns', t: 'Move 1: make the folder a mount', c: 'mount --bind "$rootfs" "$rootfs"', w: 'pivot_root needs the new root to be a mount point. This mount exists only in the container mount table, not on the host.', set: { bind: 'r' }, act: ['child', 'bind'], sub: { child: 'mount --bind', bind: 'rootfs is a mount point' } },
+    { z: 'ns', t: 'Move 2: a fresh /proc', c: 'mount -t proc proc "$rootfs/proc"', w: 'Mounted from inside the new PID namespace, so it shows only this container. No host processes.', set: { proc: 'r' }, act: ['child', 'proc'], sub: { child: 'mount -t proc', proc: 'fresh /proc, no host PIDs' } },
+    { z: 'ns', t: 'Move 2: a small /dev', c: 'mount -t tmpfs ... "$rootfs/dev"; touch + mount --bind /dev/{null,zero,...}', w: 'A private tmpfs for /dev, plus five device files bind-mounted from the host: null, zero, random, urandom, tty.', set: { dev: 'r' }, act: ['child', 'dev'], sub: { child: 'mount tmpfs, bind devices', dev: 'tmpfs + 5 devices' } },
+    { z: 'ns', t: 'Create .old and cd into the image', c: 'mkdir -p "$rootfs/.old"; cd "$rootfs"', w: '.old is a real empty folder created on disk, inside the image folder. It is where the old root gets parked. cd comes after the bind mount.', set: { old: 'r' }, act: ['child', 'old'], sub: { child: 'mkdir .old; cd rootfs', old: 'created, empty' } },
+    { z: 'img', t: 'Move 3: pivot_root swaps /', c: 'pivot_root . .old; export PATH=...; export HOME=/root', w: 'The image folder becomes /. The host root and its mounts move to /.old. Nothing is copied. PATH and HOME are set next, because the next step finds programs through PATH.', set: { oldm: 'r' }, act: ['child', 'root', 'oldm'], sub: { child: 'pivot_root . .old', root: 'the image folder, now', oldm: 'host root + host mounts', old: 'old root parked' } },
+    { z: 'img', t: 'Unmount and remove the old root', c: 'umount -l /.old; rmdir /.old', w: "Bash now finds programs through PATH inside the image, so umount and rmdir are the image's own. The host filesystem is detached and the empty folder is deleted.", set: { oldm: 'g', old: 'g' }, act: ['child', 'oldm', 'old'], sub: { child: "image's umount and rmdir", oldm: 'detached: host unreachable', old: 'deleted' } },
+    { z: 'img', t: 'exec your command', c: 'exec "$@"      # "$@" is: echo hi', w: 'exec replaces the script with your command. Still PID 1. It prints hi.', set: {}, act: ['child'], sub: { child: 'exec echo hi: prints hi', oldm: "the host's root, gone", old: 'was removed' } },
+    { z: 'host', t: 'It exits and everything goes away', c: '# echo exits  ->  exit code goes back to sock_run', w: 'When PID 1 exits, the kernel ends the PID namespace and its processes. The other namespaces and the mounts go with their last process. The image folder is clean: no .old.', set: { unz: 'g', child: 'g', user: 'g', pid: 'g', uts: 'g', ipc: 'g', mnt: 'g', root: 'g', bind: 'g', proc: 'g', dev: 'g' }, act: ['run'], sub: { run: 'prompt back', img: 'clean, no .old', unz: 'exited', child: 'exited' } }
+  ],
+  note: 'The five namespaces belong to the forked child, which is PID 1 inside. The <code>unshare</code> process itself joins the user, mount, uts and ipc namespaces but not the new PID namespace, and <code>sock_run</code> stays in the host namespaces throughout. PIDs are example numbers. The image needs <code>umount</code> and <code>rmdir</code>, but not a shell.'
+};
+/* Content layer: the task 4 map (a writable layer on top of the image, with overlayfs). Matches sock_run and sock_init at the end of task 4. */
+var TASK4 = {
+  key: 'task4',
+  tab: 'Task 4: layers',
+  title: 'Socker run map: task 4',
+  intro: 'What <code>./socker run tiny sh -c "echo changed &gt; /etc/socker-image"</code> creates and removes now that every run gets its own writable layer. The image is only ever read.',
+  aria: 'Fixed map of processes, namespaces, folders, the overlay mount and the container layer created by socker run in task 4',
+  viewBox: [680, 402],
+  zones: [
+    { id: 'host', label: 'On the host' },
+    { id: 'ns', label: 'New namespaces, host files visible' },
+    { id: 'img', label: 'New namespaces, / is image + layer' }
+  ],
+  boxes: [
+    { x: 8, y: 8, w: 664, h: 198, label: 'Host', lx: 20, ly: 26 },
+    { x: 8, y: 220, w: 664, h: 170, label: 'New namespaces, made by unshare', lx: 20, ly: 238, watch: 'child' }
+  ],
+  arrows: [
+    { x1: 140, y1: 64, x2: 148, y2: 64 }
+  ],
+  nodes: [
+    { id: 'run', x: 20, y: 34, w: 120, h: 60, t: 'sock_run', s: 'host PID 4100' },
+    { id: 'unz', x: 150, y: 34, w: 120, h: 60, t: 'unshare', s: 'host PID 4101' },
+    { id: 'img', x: 290, y: 34, w: 210, h: 60, t: 'Image = lower', s: '~/.socker/images/tiny/rootfs' },
+    { id: 'parent', x: 510, y: 34, w: 150, h: 60, t: 'containers/', s: 'parent folder' },
+    { id: 'cdir', x: 20, y: 104, w: 640, h: 92, t: 'containers/NAME', group: 1 },
+    { id: 'upper', x: 30, y: 132, w: 190, h: 54, t: 'upper', s: 'the changes go here' },
+    { id: 'work', x: 230, y: 132, w: 190, h: 54, t: 'work', s: 'kernel scratch space' },
+    { id: 'merged', x: 430, y: 132, w: 220, h: 54, t: 'merged', s: 'empty mount point' },
+    { id: 'child', x: 20, y: 248, w: 200, h: 56, t: 'Process inside', s: 'host PID 4102, PID 1 inside' },
+    { id: 'root', x: 240, y: 248, w: 200, h: 56, t: '/ (the root)', s: 'what the process sees as /' },
+    { id: 'ovl', x: 460, y: 248, w: 200, h: 56, t: 'Overlay mount', s: 'lower + upper = merged' },
+    { id: 'proc', x: 20, y: 322, w: 200, h: 56, t: '/proc mount', s: 'this PID namespace only' },
+    { id: 'dev', x: 240, y: 322, w: 200, h: 56, t: '/dev', s: 'tmpfs + 5 device files' },
+    { id: 'old', x: 460, y: 322, w: 200, h: 56, t: '.old folder', s: 'made in upper, not the image' }
+  ],
+  steps: [
+    { z: 'host', t: 'You run it', c: "./socker run tiny sh -c 'echo changed > /etc/socker-image'", w: 'One bash process on the host. The function sock_run is running. The image folder is the read-only lower layer.', set: { run: 'r', img: 'r' }, act: ['run'], sub: { run: 'running' } },
+    { z: 'host', t: 'sock_run checks the image and the name', c: 'rootfs="$SOCKER_HOME/images/tiny/rootfs"; [[ -d "$rootfs" ]]; name must be a plain folder name', w: 'The image folder must exist and the container name must be a plain folder name. Nothing is created yet. The image will only ever be read.', set: {}, act: ['run', 'img'], sub: { run: 'checking', img: 'exists, only read' } },
+    { z: 'host', t: 'Make the parent, then claim the name', c: 'mkdir -p "$SOCKER_HOME/containers"; mkdir "$container_dir"', w: 'The parent may already exist. The second mkdir has no -p, so it fails if the name is taken, and that is how a name in use is refused.', set: { parent: 'r', cdir: 'r' }, act: ['run', 'parent', 'cdir'], sub: { parent: 'made if missing' } },
+    { z: 'ns', t: 'unshare creates the namespaces', c: 'unshare --user --map-root-user --pid --uts --ipc --mount --fork -- ./socker _init "$rootfs" "$container_dir" ...', w: 'The same five namespaces as in task 3. The script runs again as _init, and its first process is PID 1 inside, 4102 on the host. _init gets the image and the container folder.', set: { unz: 'r', child: 'r', root: 'r' }, act: ['unz', 'child'], sub: { run: 'waiting', unz: 'made namespaces', child: 'forked, PID 1 inside', root: 'host root (inherited)' } },
+    { z: 'ns', t: '_init makes upper, work and merged', c: 'mkdir "${layers[upper]}"; mkdir "${layers[work]}"; mkdir "${layers[merged]}"', w: 'Three empty folders in the container folder. upper will hold this container\'s changes, work is scratch space for the kernel, merged is where the combined view will appear.', set: { upper: 'r', work: 'r', merged: 'r' }, act: ['child', 'upper', 'work', 'merged'], sub: { unz: 'waiting', child: 'guard ok, mkdir x3', upper: 'empty: nothing written', work: 'kernel scratch space', merged: 'empty mount point' } },
+    { z: 'ns', t: 'Move 1: mount the overlay', c: 'mount -t overlay overlay -o lowerdir=...,upperdir=...,workdir=...,userxattr merged', w: 'The image (lower) and the layer (upper) appear as one folder at merged. Reads come from the image. Nothing is copied, and the image is never written.', set: { ovl: 'r' }, act: ['child', 'ovl', 'merged'], sub: { child: 'mount -t overlay', ovl: 'lower + upper = merged', merged: 'overlay mounted here', img: 'read-only lower layer' } },
+    { z: 'ns', t: 'Move 2: a fresh /proc', c: 'mount -t proc proc "${layers[merged]}/proc"', w: 'Mounted on the merged folder, from inside the new PID namespace, so it shows only this container. No host processes.', set: { proc: 'r' }, act: ['child', 'proc'], sub: { child: 'mount -t proc', proc: 'fresh /proc, no host PIDs', merged: 'overlay + /proc on top' } },
+    { z: 'ns', t: 'Move 2: a small /dev', c: 'mount -t tmpfs ... "${layers[merged]}/dev"; touch + mount --bind /dev/{null,zero,...}', w: 'A private tmpfs for /dev, plus five device files bind-mounted from the host: null, zero, random, urandom, tty.', set: { dev: 'r' }, act: ['child', 'dev'], sub: { child: 'mount tmpfs, bind devices', dev: 'tmpfs + 5 devices' } },
+    { z: 'ns', t: 'Make .old in the layer', c: 'mkdir -p "${layers[merged]}/.old"; cd "${layers[merged]}"', w: '.old is made through the merged folder, so it lands in upper, not in the image. Two containers can no longer collide on it. cd comes after the mount.', set: { old: 'r' }, act: ['child', 'old', 'upper'], sub: { child: 'mkdir .old; cd merged', old: 'created in upper', upper: '.old lives here' } },
+    { z: 'img', t: 'Move 3: pivot_root swaps /', c: 'pivot_root . .old; export PATH=...; export HOME=/root', w: 'The merged folder becomes /. The host root and its mounts move to /.old. Nothing is copied. PATH and HOME are set next, because the next step finds programs through PATH.', set: {}, act: ['child', 'root', 'old'], sub: { child: 'pivot_root . .old', root: 'merged: image + layer', old: 'host root parked here', upper: 'holds .old for now' } },
+    { z: 'img', t: 'Move 4: unmount and remove the old root', c: 'umount -l /.old; rmdir /.old', w: "Bash now finds programs through PATH inside the image, so umount and rmdir are the image's own. The host filesystem is detached and the empty .old is removed from the layer.", set: { old: 'g' }, act: ['child', 'old'], sub: { child: "image's umount, rmdir", old: 'removed from the layer', upper: 'empty again' } },
+    { z: 'img', t: 'exec your command', c: 'exec "${cmd[@]}"      # sh -c \'echo changed > /etc/socker-image\'', w: 'The script replaces itself with your command, kept as separate words in an array. Still PID 1.', set: {}, act: ['child'], sub: { child: 'exec sh -c ...' } },
+    { z: 'img', t: 'Your command writes to an image file', c: "echo changed > /etc/socker-image", w: 'The first write copies the file into upper (copy-up) and changes the copy. The file in the image keeps its old content, tiny-busybox.', set: {}, act: ['child', 'upper', 'img'], sub: { child: 'echo changed > /etc/...', upper: 'copy-up: etc/socker-image', img: 'unchanged: tiny-busybox' } },
+    { z: 'host', t: 'It exits and the namespaces go away', c: '# the command exits, so PID 1 exits', w: 'The kernel ends the PID namespace. The other namespaces and the overlay mount go with their last process. The changed file is still in upper on disk.', set: { unz: 'g', child: 'g', root: 'g', ovl: 'g', proc: 'g', dev: 'g' }, act: ['run'], sub: { run: 'unshare returned', unz: 'exited', child: 'exited', merged: 'empty again' } },
+    { z: 'host', t: 'sock_run deletes the layer', c: 'chmod -R u+rwx "$container_dir"; rm -rf "$container_dir"; return "$status"', w: 'chmod first, because overlayfs makes work/work unreadable. The whole container folder goes. The image is exactly as it was, and the exit code goes back to you.', set: { cdir: 'g', upper: 'g', work: 'g', merged: 'g' }, act: ['run', 'cdir'], sub: { run: 'exit code kept', img: 'unchanged: tiny-busybox' } }
+  ],
+  note: 'The image folder is only ever read. Every write, and <code>.old</code>, land in <code>upper</code>, which is deleted at the end. Your script makes <code>upper</code>, <code>work</code> and <code>merged</code> inside <code>_init</code>, so they appear after <code>unshare</code>. PIDs are example numbers.'
+};
+/* Content layer: the task 5 map (limits with cgroups v2, asked from systemd with systemd-run). Matches sock_run at the end of task 5. */
+var TASK5 = {
+  key: 'task5',
+  tab: 'Task 5: limits',
+  title: 'Socker run map: task 5',
+  intro: 'What happens when <code>./socker run --memory 20m --pids 6 --cpus 0.5 tiny ...</code> asks for limits. socker does not touch the cgroup files. It asks your own systemd for a scope with the limits and runs the container inside it.',
+  aria: 'Fixed map of how socker run gets a cgroup with limits from systemd and how the kernel enforces them',
+  viewBox: [680, 372],
+  zones: [
+    { id: 'host', label: 'On the host' },
+    { id: 'scope', label: 'Inside the scope (limited)' },
+    { id: 'kernel', label: 'The kernel enforces a limit' }
+  ],
+  boxes: [
+    { x: 8, y: 8, w: 664, h: 94, label: 'Host', lx: 20, ly: 26 },
+    { x: 8, y: 114, w: 664, h: 176, label: 'The scope: a cgroup made by systemd', lx: 20, ly: 132, watch: 'scope' }
+  ],
+  arrows: [
+    { x1: 170, y1: 66, x2: 178, y2: 66 },
+    { x1: 330, y1: 66, x2: 338, y2: 66 },
+    { x1: 490, y1: 66, x2: 498, y2: 66 }
+  ],
+  nodes: [
+    { id: 'shell', x: 20, y: 36, w: 150, h: 56, t: 'Your shell', s: 'cgroup /non-systemd' },
+    { id: 'run', x: 180, y: 36, w: 150, h: 56, t: 'sock_run', s: 'host process' },
+    { id: 'sysrun', x: 340, y: 36, w: 150, h: 56, t: 'systemd-run', s: 'asks your systemd' },
+    { id: 'mgr', x: 500, y: 36, w: 160, h: 56, t: 'systemd --user', s: 'owns your cgroups' },
+    { id: 'scope', x: 520, y: 118, w: 140, h: 24, t: 'run-XXXX.scope', chip: 1 },
+    { id: 'mem', x: 20, y: 150, w: 155, h: 56, t: 'memory.max', s: 'the memory limit' },
+    { id: 'swap', x: 185, y: 150, w: 155, h: 56, t: 'memory.swap.max', s: 'the swap limit' },
+    { id: 'pids', x: 350, y: 150, w: 155, h: 56, t: 'pids.max', s: 'the task limit' },
+    { id: 'cpu', x: 515, y: 150, w: 145, h: 56, t: 'cpu.max', s: 'the CPU quota' },
+    { id: 'unz', x: 20, y: 220, w: 200, h: 56, t: 'unshare', s: 'started by systemd-run' },
+    { id: 'init', x: 230, y: 220, w: 200, h: 56, t: 'Process inside', s: 'PID 1, then your command' },
+    { id: 'kids', x: 440, y: 220, w: 220, h: 56, t: 'Its children', s: 'forks of the command' },
+    { id: 'kernel', x: 20, y: 304, w: 640, h: 56, t: 'The kernel', s: 'checks every fork and every memory use' }
+  ],
+  steps: [
+    { z: 'host', t: 'You run it with limits', c: "./socker run --memory 20m --pids 6 --cpus 0.5 tiny sh -c '...'", w: 'Your shell starts sock_run. The shell sits in a cgroup of its own, /non-systemd, which is owned by root. Your user cannot move a process out of it into another cgroup.', set: { shell: 'r', run: 'r', kernel: 'r' }, act: ['shell', 'run'], sub: { shell: 'in /non-systemd', run: 'running' } },
+    { z: 'host', t: 'sock_run reads and checks the options', c: 'case $1 in -m | --memory) memory="$2"; shift 2 ;;', w: 'The loop takes each option and its value with shift 2. Then it checks the values. --cpus 0.5 is turned into 50 (percent) with plain integer arithmetic. Nothing is created yet, so a bad value fails fast.', set: {}, act: ['run'], sub: { run: 'checks the values' } },
+    { z: 'host', t: 'It builds the systemd-run prefix', c: 'scope=(systemd-run --user --scope --quiet -p "MemoryMax=${memory^^}" -p MemorySwapMax=0 -p "TasksMax=$pids" -p "CPUQuota=${percent}%" --)', w: 'An array holds the prefix. The size becomes upper case, because systemd wants 20M and not 20m. Swap is set to 0, so the memory limit is a hard cap.', set: { sysrun: 'r' }, act: ['run', 'sysrun'], sub: { run: 'builds the prefix', sysrun: 'the -p limits' } },
+    { z: 'host', t: 'systemd-run asks your systemd', c: '"${scope[@]}" unshare --user --map-root-user --pid ... _init ...', w: 'It talks to your own systemd instance (--user) and asks for a new scope with these limits, with this command to run inside it. Your own shell could not do the move, but systemd can.', set: { mgr: 'r' }, act: ['sysrun', 'mgr'], sub: { sysrun: 'waits for the command', mgr: 'creates the scope' } },
+    { z: 'host', t: 'systemd makes the scope and sets the limits', c: 'memory.max = 20971520   memory.swap.max = 0   pids.max = 6   cpu.max = 50000 100000', w: 'systemd makes the cgroup folder and writes the limit files for you. socker never writes them. Your shell is still where it was, outside the scope.', set: { scope: 'r', mem: 'r', swap: 'r', pids: 'r', cpu: 'r' }, act: ['mgr', 'scope', 'mem', 'swap', 'pids', 'cpu'], sub: { mgr: 'scope made', mem: '20971520 bytes (20M)', swap: '0: no swap at all', pids: '6 tasks in total', cpu: '50000 100000' } },
+    { z: 'scope', t: 'unshare starts inside the scope', c: 'unshare --user --map-root-user --pid --uts --ipc --mount --fork -- ./socker _init ...', w: 'systemd-run starts unshare inside the scope. Anything unshare starts afterwards stays in the scope too, because a child stays in the cgroup of its parent.', set: { unz: 'r' }, act: ['unz', 'scope'], sub: { sysrun: 'waiting', unz: 'counts as 1 task' } },
+    { z: 'scope', t: 'The container starts, limited', c: '_init ... exec sh -c \'...\'', w: 'unshare forks the container process, PID 1 inside. It is in the scope, so it is limited. The mounts, pivot_root and the rest happen as in task 4.', set: { init: 'r' }, act: ['init'], sub: { init: 'PID 1, counts as 1 task', pids: '2 of 6 tasks used' } },
+    { z: 'scope', t: 'The command starts many processes', c: 'for i in 1 2 3 ... 10; do sleep 3 & done', w: 'Every fork counts against pids.max. unshare, the container process and each child are all counted together.', set: { kids: 'r' }, act: ['kids', 'pids'], sub: { kids: 'sleep, sleep, sleep ...', pids: '5 of 6 tasks used', kernel: 'forks allowed so far' } },
+    { z: 'kernel', t: 'The task limit is reached', c: "sh: can't fork: Resource temporarily unavailable", w: 'At 6 tasks the kernel refuses the next fork. The shell prints the error and stops. Nothing is killed: the kernel only refuses the new process.', set: {}, act: ['kernel', 'pids', 'kids'], sub: { pids: '6 of 6 tasks: full', kids: 'the next fork fails', kernel: 'fork refused: pids.max' } },
+    { z: 'kernel', t: 'The CPU quota paces a busy process', c: 'cpu.max = 50000 100000      # 50 ms in every 100 ms', w: 'A busy loop wants all the CPU. The kernel lets it run for 50 ms of each 100 ms period, then pauses it until the next period. It keeps running, only slower. Nothing is killed and nothing fails.', set: {}, act: ['kernel', 'cpu', 'init'], sub: { cpu: 'quota used up, pause', kernel: 'pauses it until the next period', init: 'runs at half speed', kids: 'gone' } },
+    { z: 'kernel', t: 'Another run: a 60 MB process', c: 'x=$(head -c 60000000 /dev/zero | tr "\\0" a)', w: 'A command that needs more memory than memory.max. The kernel first tries to free memory. With swap at 0 there is nowhere to push it.', set: {}, act: ['init', 'mem', 'kernel'], sub: { init: 'needs 60 MB', mem: 'usage reaches the cap', kernel: 'memory at the cap' } },
+    { z: 'kernel', t: 'The kernel kills it', c: '# memory.events: oom_kill 1', w: 'Without a way to free memory, the kernel kills a process in the scope: the big one. The container ends. unshare reports a failure (exit 1 here, Docker would say 137).', set: { init: 'g', kids: 'g' }, act: ['kernel', 'init', 'mem'], sub: { kernel: 'out of memory: kills it', init: 'killed (SIGKILL)', mem: 'oom_kill 1', kids: 'gone with it' } },
+    { z: 'host', t: 'The scope disappears', c: '# systemd removes the scope when its last process ends', w: 'systemd removes the scope with its limit files. sock_run still deletes the container folder, exactly as in task 4, and returns the exit status of the run.', set: { scope: 'g', mem: 'g', swap: 'g', pids: 'g', cpu: 'g', unz: 'g', kernel: 'g' }, act: ['run', 'mgr'], sub: { run: 'cleans up, returns', mgr: 'scope removed', unz: 'exited' } }
+  ],
+  note: 'The limits are shown in separate runs of the same command line: one that starts too many processes, one that is busy, and one that needs too much memory. <code>--pids 6</code> counts every task in the scope, including <code>unshare</code>. A process over <code>memory.max</code> is killed, a process over <code>pids.max</code> only fails to fork, and a process over its CPU quota is paused until the next period. PIDs and sizes are examples.'
+};
+/* Content layer: the task 6 map (lifecycle: a detached run, ps, logs, rm). Matches sock_run, sock_ps, sock_logs and sock_rm at the end of task 6. */
+var TASK6 = {
+  key: 'task6',
+  tab: 'Task 6: lifecycle',
+  title: 'Socker run map: task 6',
+  intro: 'What happens when <code>./socker run -d --name web tiny sleep 300</code> starts a container in the background, and what <code>ps</code>, <code>logs</code> and <code>rm</code> do with it afterwards. The folder <code>containers/web</code> is the container\'s record: every command reads or deletes it.',
+  aria: 'Fixed map of a detached run: the folder with its state files, a second terminal that runs ps, logs and rm, and the kernel stopping the container',
+  viewBox: [680, 372],
+  zones: [
+    { id: 'host', label: 'Terminal 1: the run' },
+    { id: 'files', label: 'The folder containers/web' },
+    { id: 'other', label: 'Terminal 2: other commands' },
+    { id: 'kernel', label: 'The kernel stops it' }
+  ],
+  boxes: [
+    { x: 8, y: 8, w: 664, h: 96, label: 'Terminal 1', lx: 20, ly: 26 },
+    { x: 8, y: 114, w: 664, h: 86, label: 'The folder containers/web (the container\'s record)', lx: 20, ly: 132, watch: 'idfile' },
+    { x: 8, y: 210, w: 664, h: 86, label: 'Terminal 2', lx: 20, ly: 228 }
+  ],
+  arrows: [
+    { x1: 142, y1: 66, x2: 150, y2: 66 },
+    { x1: 272, y1: 66, x2: 280, y2: 66 },
+    { x1: 402, y1: 66, x2: 410, y2: 66 },
+    { x1: 532, y1: 66, x2: 538, y2: 66 }
+  ],
+  nodes: [
+    { id: 'shell', x: 20, y: 36, w: 122, h: 56, t: 'Your shell', s: 'terminal 1' },
+    { id: 'run', x: 150, y: 36, w: 122, h: 56, t: 'sock_run', s: 'host process' },
+    { id: 'sub', x: 280, y: 36, w: 122, h: 56, t: 'Subshell', s: 'in the background' },
+    { id: 'unz', x: 410, y: 36, w: 122, h: 56, t: 'unshare', s: 'host process' },
+    { id: 'init', x: 538, y: 36, w: 122, h: 56, t: 'Container', s: 'sleep 300' },
+    { id: 'idfile', x: 20, y: 140, w: 155, h: 52, t: 'image, cmd', s: 'started' },
+    { id: 'pid', x: 185, y: 140, w: 155, h: 52, t: 'pid', s: 'the unshare pid' },
+    { id: 'log', x: 350, y: 140, w: 155, h: 52, t: 'log', s: 'the output' },
+    { id: 'exit', x: 515, y: 140, w: 145, h: 52, t: 'exitcode', s: 'written at the end' },
+    { id: 'ps', x: 20, y: 236, w: 200, h: 52, t: 'socker ps', s: 'who is running?' },
+    { id: 'logs', x: 230, y: 236, w: 200, h: 52, t: 'socker logs', s: 'what did it print?' },
+    { id: 'rm', x: 440, y: 236, w: 220, h: 52, t: 'socker rm', s: 'remove the record' },
+    { id: 'kernel', x: 20, y: 306, w: 640, h: 56, t: 'The kernel', s: 'signals: TERM can be ignored by PID 1, KILL cannot' }
+  ],
+  steps: [
+    { z: 'host', t: 'You start it detached', c: './socker run -d --name web tiny sleep 300', w: 'The shell starts sock_run. -d means: do not wait for the container, run it in the background and give the prompt back.', set: { shell: 'r', run: 'r', kernel: 'r' }, act: ['shell', 'run'], sub: { shell: 'waiting', run: 'running' } },
+    { z: 'files', t: 'sock_run makes the record', c: 'mkdir containers/web && echo tiny > image; echo "sleep 300" > cmd', w: 'mkdir claims the name: it fails if the folder exists. Then small files record the facts, one per file, so that other commands can read them with cat.', set: { idfile: 'r' }, act: ['run', 'idfile'], sub: { run: 'claims the name', idfile: 'written: tiny, sleep 300' } },
+    { z: 'host', t: 'A subshell goes to the background', c: '( ... ) > /dev/null 2>&1 < /dev/null &', w: 'The rest of the work runs in a subshell that sock_run does not wait for. Its own input and output are closed, otherwise the terminal (or a pipe that reads the output) would wait for it for as long as the container lives.', set: { sub: 'r' }, act: ['run', 'sub'], sub: { run: 'does not wait', sub: 'detached' } },
+    { z: 'host', t: 'The subshell starts the container', c: 'unshare ... --kill-child -- ./socker _init ... > log 2>&1 &', w: 'unshare starts as before, with two changes. Its output goes to the log file, and --kill-child makes the kernel kill the container if unshare is ever killed.', set: { unz: 'r', init: 'r', log: 'r' }, act: ['sub', 'unz', 'init', 'log'], sub: { sub: 'waits for unshare', unz: 'child of subshell', init: 'PID 1 inside', log: 'filling up' } },
+    { z: 'files', t: 'The pid is written down', c: 'echo $! > containers/web/pid', w: 'The subshell records the host pid of unshare. This one number is how ps knows the container is alive and how rm knows whom to stop.', set: { pid: 'r' }, act: ['sub', 'pid'], sub: { pid: 'the unshare pid', sub: 'waiting' } },
+    { z: 'host', t: 'sock_run returns at once', c: 'echo web', w: 'It prints the name and exits. The subshell and the container go on without it. The prompt is back and the container is running.', set: { shell: 'g', run: 'g' }, act: ['run', 'shell'], sub: { shell: 'prompt is back', run: 'prints web, exits' } },
+    { z: 'other', t: 'ps reads the records', c: 'socker ps          # NAME IMAGE COMMAND STATUS', w: 'For each folder it reads image and cmd, and asks if the pid in the pid file is alive (kill -0). Alive means running. Stopped ones are hidden unless you use ps -a.', set: { ps: 'r' }, act: ['ps', 'pid', 'idfile'], sub: { ps: 'web  tiny  sleep 300  running', pid: 'is it alive? yes' } },
+    { z: 'other', t: 'logs prints the log file', c: 'socker logs web', w: 'It is cat on the log file. With -f on a running container it is tail -f --pid on the recorded pid: it keeps printing new lines and stops by itself when the container does. A container that was not started with -d has no log file: its output went to the terminal.', set: { logs: 'r' }, act: ['logs', 'log'], sub: { logs: 'shows what was written' } },
+    { z: 'other', t: 'rm refuses a running container', c: 'socker rm web      # ERROR: container web is running', w: 'Deleting the folder under a running container would leave a process nobody can find. So plain rm refuses, and rm -f is the way to stop first.', set: { rm: 'r' }, act: ['rm', 'pid'], sub: { rm: 'refuses: it is running' } },
+    { z: 'kernel', t: 'rm -f sends KILL', c: 'socker rm -f web   # kill -KILL $(cat pid)', w: 'TERM would not work: the container\'s PID 1 has no signal handler, and the kernel does not deliver a signal to PID 1 unless it has one. KILL cannot be caught or ignored.', set: {}, act: ['rm', 'kernel', 'unz'], sub: { rm: 'kill -KILL the pid', kernel: 'KILL: cannot be ignored', unz: 'killed' } },
+    { z: 'kernel', t: 'The container goes with unshare', c: '# --kill-child: the kernel kills the child when its parent dies', w: 'Because of --kill-child the container does not stay behind as an orphan. rm waits until the pid is gone.', set: { init: 'g', unz: 'g' }, act: ['kernel', 'init', 'unz'], sub: { init: 'killed', kernel: 'container ended' } },
+    { z: 'files', t: 'The subshell records the exit code', c: 'wait "$child"; echo $? > containers/web/exitcode', w: 'The subshell was waiting for unshare. Its wait returns 137 (128 plus signal 9), and it writes that into the exitcode file. For a normal exit it would be the command\'s own code.', set: { exit: 'r', sub: 'g' }, act: ['sub', 'exit'], sub: { exit: '137', sub: 'done' } },
+    { z: 'other', t: 'rm deletes the record', c: 'chmod -R u+rwx containers/web; rm -rf containers/web', w: 'The same delete as at the end of a foreground run, including the chmod that overlayfs needs. rm prints the name. ps -a no longer lists it.', set: { idfile: 'g', pid: 'g', log: 'g', exit: 'g', rm: 'g', ps: 'g', logs: 'g', kernel: 'g' }, act: ['rm', 'idfile', 'pid', 'log', 'exit'], sub: { rm: 'prints web', idfile: 'deleted', pid: 'deleted', log: 'deleted', exit: 'deleted' } }
+  ],
+  note: 'A foreground run (without -d) uses the same folder, but sock_run itself waits in the background with a <code>wait</code> and a <code>trap</code>: on TERM, HUP or INT it kills the container and deletes the folder itself. A run that was killed with KILL cannot clean up, so its record stays, and ps -a shows it as <code>stale</code> until rm removes it. Names and pids are examples.'
+};
+/* Content layer: the task 7 map (pull: from a tag in a registry to a folder in images/). Matches sock_pull and its helpers at the end of task 7. */
+var TASK7 = {
+  key: 'task7',
+  tab: 'Task 7: pull',
+  title: 'Socker run map: task 7',
+  intro: 'What happens when <code>./socker pull busybox:1.36</code> turns a name in a registry into the folder <code>images/busybox:1.36</code>. Everything is built in a temporary folder first and moved into place at the end, so a failed pull leaves nothing behind.',
+  aria: 'Fixed map of a pull: the registry with its token service, index, manifest and blobs, the socker pull steps, and the image folder that is built',
+  viewBox: [680, 372],
+  zones: [
+    { id: 'pull', label: 'socker pull' },
+    { id: 'registry', label: 'The registry' },
+    { id: 'disk', label: 'The image folder' },
+    { id: 'guard', label: 'What it refuses' }
+  ],
+  boxes: [
+    { x: 8, y: 8, w: 664, h: 96, label: 'The registry (Docker Hub, or a fake one in the tests)', lx: 20, ly: 26 },
+    { x: 8, y: 114, w: 664, h: 86, label: 'socker pull', lx: 20, ly: 132 },
+    { x: 8, y: 210, w: 664, h: 86, label: 'The folder images/busybox:1.36', lx: 20, ly: 228, watch: 'tmp' }
+  ],
+  arrows: [
+    { x1: 175, y1: 168, x2: 185, y2: 168 },
+    { x1: 340, y1: 168, x2: 350, y2: 168 },
+    { x1: 505, y1: 168, x2: 515, y2: 168 }
+  ],
+  nodes: [
+    { id: 'tok', x: 20, y: 36, w: 155, h: 56, t: 'Token service', s: 'auth.docker.io' },
+    { id: 'idx', x: 185, y: 36, w: 155, h: 56, t: 'Index', s: 'one per platform' },
+    { id: 'man', x: 350, y: 36, w: 155, h: 56, t: 'Manifest', s: 'config + layers' },
+    { id: 'blob', x: 515, y: 36, w: 145, h: 56, t: 'Blobs', s: 'config, layers' },
+    { id: 'ref', x: 20, y: 142, w: 155, h: 52, t: 'Reference', s: 'name, tag' },
+    { id: 'fetch', x: 185, y: 142, w: 155, h: 52, t: 'Download', s: 'curl with token' },
+    { id: 'check', x: 350, y: 142, w: 155, h: 52, t: 'sha256 check', s: 'before it is used' },
+    { id: 'apply', x: 515, y: 142, w: 145, h: 52, t: 'Apply layer', s: 'whiteouts, tar' },
+    { id: 'tmp', x: 20, y: 236, w: 155, h: 52, t: '.tmp-NAME.PID', s: 'built here' },
+    { id: 'rootfs', x: 185, y: 236, w: 155, h: 52, t: 'rootfs/', s: 'all layers in one' },
+    { id: 'meta', x: 350, y: 236, w: 155, h: 52, t: 'manifest, config', s: 'digest' },
+    { id: 'final', x: 515, y: 236, w: 145, h: 52, t: 'images/NAME', s: 'moved at the end' },
+    { id: 'guard', x: 20, y: 306, w: 640, h: 56, t: 'It refuses', s: 'a wrong sha256, a digest that is not sha256 + hex, .. in a layer, a symlink out of rootfs' }
+  ],
+  steps: [
+    { z: 'pull', t: 'Read the reference, check the tools', c: './socker pull busybox:1.36', w: 'The reference becomes name busybox, tag 1.36, repository library/busybox. A missing tag means latest. A bad name, or a missing curl or jq, stops here, before any request.', set: { ref: 'r', guard: 'r' }, act: ['ref'], sub: { ref: 'busybox : 1.36', guard: 'checked first' } },
+    { z: 'disk', t: 'Make a temporary folder', c: 'mkdir images/.tmp-busybox:1.36.4711', w: 'Everything is built here. A name that starts with a dot is not an image, so images and run never see it. If anything fails, or you press Ctrl+C, this folder is deleted.', set: { tmp: 'r' }, act: ['tmp'], sub: { tmp: 'empty' } },
+    { z: 'registry', t: 'Get a token', c: 'GET https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/busybox:pull', w: 'Docker Hub wants a token even for a public image. The token service answers with a short-lived one, and socker keeps it for the whole pull.', set: { tok: 'r' }, act: ['tok'], sub: { tok: 'a token' } },
+    { z: 'registry', t: 'Ask for the tag', c: 'GET /v2/library/busybox/manifests/1.36   with Authorization: Bearer', w: 'Every request to the registry carries the token. The answer is the index: one manifest per platform. A 401 here means access was refused, which is also what Docker Hub answers for an image that does not exist.', set: { fetch: 'r', idx: 'r' }, act: ['tok', 'fetch', 'idx'], sub: { fetch: 'with the token', idx: 'the index' } },
+    { z: 'registry', t: 'Pick the platform', c: 'jq: linux + amd64  (uname -m is x86_64)', w: 'The index lists the same image for many platforms. Take the entry for linux and this machine, then fetch that manifest by its digest and check the digest. No entry for this machine is an error that names the platform.', set: { man: 'r', check: 'r' }, act: ['idx', 'man', 'check'], sub: { idx: 'linux/amd64 chosen', man: 'config + 1 layer', check: 'manifest ok' } },
+    { z: 'registry', t: 'Download and check the config', c: 'GET /v2/library/busybox/blobs/sha256:...  then sha256sum', w: 'A blob is named by its own sha256. After the download the hash is computed and compared. A digest that does not look like sha256 plus 64 hex digits is never put into a URL.', set: { blob: 'r', fetch: 'r' }, act: ['man', 'blob', 'check'], sub: { blob: 'config.json', check: 'config ok', fetch: 'downloading' } },
+    { z: 'registry', t: 'Download a layer, check its sha256', c: 'GET .../blobs/sha256:...  >  layer.tar', w: 'A layer is a tar file (gzip-compressed). It is checked before anything is unpacked. A changed byte, or a truncated download, is an error that names the digest.', set: { blob: 'r', check: 'r' }, act: ['blob', 'fetch', 'check'], sub: { blob: 'layer 1', check: 'layer ok' } },
+    { z: 'pull', t: 'Look for whiteouts first', c: 'tar -tf layer.tar | files named .wh.NAME', w: 'A file called .wh.NAME means "delete NAME from the layers below". A file called .wh..wh..opq means "empty this folder first". Both are applied before the layer\'s own files, and the .wh. files are not kept.', set: { apply: 'r', guard: 'r' }, act: ['apply', 'guard'], sub: { apply: 'scan for .wh.', guard: 'no .., stays in rootfs' } },
+    { z: 'disk', t: 'Unpack the layer into rootfs', c: 'tar -xf layer.tar -C rootfs --no-same-owner --exclude=.wh.*', w: 'The files land in one folder. Owners stay yours, because a normal user cannot give files to other users. Inside the container you map to root, so everything looks like root\'s.', set: { rootfs: 'r', tmp: 'r' }, act: ['apply', 'rootfs'], sub: { rootfs: 'layer 1 in', tmp: 'filling' } },
+    { z: 'disk', t: 'More layers go on top, in order', c: 'for each layer: download, check, apply', w: 'A file in a later layer replaces the earlier one, a whiteout deletes it, and an opaque marker empties a folder. This is how the many-layer image becomes one folder.', set: { rootfs: 'r' }, act: ['rootfs', 'apply'], sub: { rootfs: 'all layers in', apply: 'done', blob: 'done', fetch: 'done' } },
+    { z: 'disk', t: 'Keep the facts next to rootfs', c: 'manifest.json  config.json  digest', w: 'The manifest, the config and the manifest\'s digest are saved. images shows the first 12 digits of the digest and the number of layers. The config holds the command the image would run by default, which socker does not use yet.', set: { meta: 'r' }, act: ['meta'], sub: { meta: 'saved', check: 'all ok' } },
+    { z: 'disk', t: 'Move it into place', c: 'mv -T images/.tmp-busybox:1.36.4711 images/busybox:1.36 ; echo busybox:1.36', w: 'One rename, so an image is either all there or not there at all. mv -T refuses a folder that appeared meanwhile. pull prints the local name, and socker run busybox:1.36 sh works.', set: { final: 'r', tmp: 'g' }, act: ['final', 'tmp'], sub: { final: 'busybox:1.36', tmp: 'renamed', guard: 'nothing outside' } }
+  ],
+  note: 'A pull that fails, for a wrong hash, a missing platform or a bad layer, deletes its temporary folder and leaves images/ as it was. An image that already exists is refused. The names, digests and the process number are examples.'
+};
+(function () {
+  var maps = {}, keys = ['task3', 'task4', 'task5', 'task6', 'task7'], cfgs = { task3: TASK3, task4: TASK4, task5: TASK5, task6: TASK6, task7: TASK7 };
+  keys.forEach(function (k) {
+    document.getElementById('tab-' + k).textContent = cfgs[k].tab;
+    document.getElementById('intro-' + k).innerHTML = cfgs[k].intro;
+    maps[k] = rmapCreate(document.getElementById('map-' + k), cfgs[k]);
+  });
+  function show(k, fromHash) {
+    keys.forEach(function (o) {
+      var on = o === k;
+      document.getElementById('panel-' + o).hidden = !on;
+      document.getElementById('tab-' + o).setAttribute('aria-selected', on ? 'true' : 'false');
+      document.getElementById('tab-' + o).tabIndex = on ? 0 : -1;
+      if (!on) { maps[o].stop(); }
+    });
+    if (!fromHash && location.hash !== '#' + k) {
+      try { location.hash = k; } catch (e) { /* some previews refuse hash changes */ }
+    }
+    maps[k].fit();
+    maps[k].autoplay();
+  }
+  keys.forEach(function (k) {
+    document.getElementById('tab-' + k).onclick = function () { show(k, false); };
+  });
+  document.querySelector('.tabs').addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') { return; }
+    var cur = keys.indexOf(document.querySelector('.tab[aria-selected="true"]').id.slice(4));
+    var next = keys[(cur + (e.key === 'ArrowRight' ? 1 : keys.length - 1)) % keys.length];
+    show(next, false);
+    document.getElementById('tab-' + next).focus();
+  });
+  window.addEventListener('hashchange', function () {
+    var k = location.hash.slice(1);
+    if (keys.indexOf(k) >= 0) { show(k, true); }
+  });
+  var start = keys.indexOf(location.hash.slice(1)) >= 0 ? location.hash.slice(1) : keys[0];
+  show(start, true);
+  window.__rmaps = maps;
+})();
+</script>
+</body>
+</html>

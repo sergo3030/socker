@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="How a socker container on the bridge reaches out through NAT, and how a published port lets traffic in.">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<style>:root{color-scheme:light}body{margin:0}</style>
+</head>
+<body>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<title>NAT and published ports</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{
+  --bg:#f4f5f8;--surface:#ffffff;--text:#161d4a;--text-2:#475086;--text-3:#5a6392;
+  --navy:#27338a;--blue:#4a7bec;--blue-d:#2f5fe3;--blue-2:#86a6f5;--pale:#eef2fc;--peri:#dde5fa;--shadow:#dce4f8;
+  --packet:#d6307a;--ka:#0fa58f;--kb:#d6307a;--kc:#2f5fe3;--link:#18b3a2;--link-d:#0d8c80;--link-l:#6fdccf;--line:rgba(39,51,138,.16);--line-2:rgba(39,51,138,.32);--stop:#e5573c;
+  --w-t:#ffffff;--w-r:#f0f3fc;--w-l:#e1e8fa;
+  --b-t:#4a7bec;--b-r:#3e69d6;--b-l:#3459bf;
+  --p-t:#e9eefb;--p-r:#dde5fa;--p-l:#cdd8f6;
+  --plat-t:#fbfcff;--plat-r:#dfe6fa;--plat-l:#cfd9f6;
+  --rim:#e9eefb;--rim-d:#dbe3f8;--stripe:#4a7bec;--stripe-d:#3a62cf;
+  --socket:#1c2766;--halo:#ffffff;
+  --font-sans:"Manrope",ui-sans-serif,system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;
+  --ease:cubic-bezier(.16,1,.3,1);--ease-out:cubic-bezier(.22,1,.36,1);
+  color-scheme:light;
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 var(--font-sans);
+  padding-block:28px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+::selection{background:color-mix(in srgb,var(--blue) 30%,transparent)}
+main{max-width:760px;margin:0 auto}
+h1{margin:0 0 8px;font-size:clamp(1.6rem,4.2vw,2.1rem);line-height:1.15;font-weight:700;letter-spacing:-.02em;text-wrap:balance}
+.lede{margin:0 0 24px;color:var(--text-2);font-size:1rem;max-width:62ch;text-wrap:pretty}
+.lede code,.cap code{font-family:var(--font-mono);font-size:.84em;color:var(--text);font-variant-ligatures:none}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:8px}
+button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
+
+/* mode switch: equal columns and one sliding thumb, so nothing moves when a mode is selected */
+.seg{position:relative;display:grid;grid-template-columns:repeat(3,1fr);padding:4px;margin:0 0 4px;border:1px solid var(--line);border-radius:14px;background:var(--surface);isolation:isolate}
+.seg .thumb{position:absolute;z-index:-1;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/3);border-radius:10px;background:var(--navy);transition:transform .45s var(--ease)}
+.seg .tab{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 10px;border:0;border-radius:10px;background:none;cursor:pointer;
+  font:500 13px var(--font-mono);color:var(--text-2);transition:color .25s var(--ease)}
+.seg .tab svg{flex:none;width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.seg .tab:hover{color:var(--text)}
+.seg .tab[aria-selected="true"]{color:var(--surface)}
+.seg .tab:focus-visible{outline-offset:-2px}
+.seg .tab[aria-selected="true"]{color:#fff}
+
+/* the picture */
+.stage-wrap{margin:0}
+#stage{display:block;width:100%;height:auto}
+.scene g[data-scene]{opacity:0;pointer-events:none;transition:opacity .22s var(--ease-out)}
+.scene g[data-scene].act{opacity:1;pointer-events:auto;transition-duration:.35s}
+
+/* assets: navy line, white and pale-blue bodies, blue accents, flat pale shadows */
+#stage polygon,#stage .dtop,#stage .tag,#stage .cloud,#stage .cloud-b,#stage .screw{stroke:var(--navy);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#stage .wt{fill:var(--w-t)}#stage .wr{fill:var(--w-r)}#stage .wl{fill:var(--w-l)}
+#stage .bt{fill:var(--b-t)}#stage .br{fill:var(--b-r)}#stage .bl{fill:var(--b-l)}
+#stage .gt{fill:var(--link-l)}#stage .gr{fill:var(--link)}#stage .gl{fill:var(--link-d)}
+#stage .pt{fill:var(--p-t)}#stage .pr{fill:var(--p-r)}#stage .pl{fill:var(--p-l)}
+#stage .bst{fill:var(--plat-t)}#stage .bsr{fill:var(--plat-r)}#stage .bsl{fill:var(--plat-l)}
+#stage .pinset{fill:none;stroke:var(--line-2);stroke-dasharray:3 6;stroke-width:1.4}
+#stage .screw{fill:var(--p-t);stroke-width:1.3}
+#stage .sh{fill:var(--navy);fill-opacity:.09;stroke:none}
+#stage .dtop{fill:var(--w-t)}
+#stage .dring{fill:none;stroke:var(--peri);stroke-width:1.6;stroke-linejoin:round}
+#stage .rl{fill:var(--rim-d)}#stage .rr{fill:var(--rim)}
+#stage .sl{fill:var(--stripe-d)}#stage .sr{fill:var(--stripe)}
+#stage .die{fill:var(--blue);stroke:var(--navy);stroke-width:1.5;stroke-linejoin:round}
+#stage .dotd{fill:var(--navy)}#stage .dotw{fill:#fff;opacity:.9}
+#stage .rib{stroke:var(--navy);stroke-width:1.4;opacity:.5;stroke-linecap:round;fill:none}
+#stage .rib.heavy{stroke-width:2.8;opacity:.8}
+#stage .plate{fill:var(--w-t);stroke:var(--navy);stroke-width:1.5;stroke-linejoin:round}
+#stage .socket{fill:var(--socket);stroke:var(--navy);stroke-width:1.3;stroke-linejoin:round}
+#stage .jackin{fill:none;stroke:var(--blue-2);stroke-width:1.4}
+#stage .led{fill:var(--w-t);stroke:var(--navy);stroke-width:1.3;transition:fill .4s var(--ease)}
+#stage .led.lit{fill:var(--link);animation:ledpop .7s var(--ease)}
+@keyframes ledpop{0%{transform:scale(.4)}60%{transform:scale(1.5)}100%{transform:scale(1)}}
+#stage .led{transform-box:fill-box;transform-origin:center}
+#stage .base-lab{font:700 13px var(--font-sans);fill:var(--navy)}
+#stage .rim-lab{font:700 11px var(--font-sans);fill:var(--navy);letter-spacing:.01em}
+#stage .tag{fill:var(--surface)}
+#stage .tagsh{fill:var(--shadow)}
+#stage .lab{font:700 12px var(--font-sans);fill:var(--navy)}
+#stage .mono{font:500 12px var(--font-mono);fill:var(--text)}
+#stage .lead{stroke:var(--navy);stroke-width:1.5;fill:none}
+#stage .dot{fill:var(--navy)}
+#stage .same{fill:var(--blue-d)}#stage .same-lab{font:700 12px var(--font-sans);fill:#fff}
+#stage .same-line{stroke:var(--blue-d);stroke-width:2.6;stroke-linecap:round}
+#stage .loop{fill:none;stroke:var(--link);stroke-width:3}
+#stage .loopu{fill:none;stroke:#fff;stroke-width:7;opacity:.9}
+#stage .ot{fill:#f08a6c}#stage .or{fill:#e5573c}#stage .ol{fill:#b9412b}
+#stage .stripe{fill:#fff;stroke:none}
+#stage .cloud{fill:var(--w-t)}#stage .cloud-b{fill:var(--blue)}
+#stage .po{fill:none;stroke:var(--navy);stroke-width:6.6;stroke-linecap:butt;stroke-linejoin:round}
+#stage .pi{fill:none;stroke:var(--link);stroke-width:3.4;stroke-linecap:butt;stroke-linejoin:round}
+#stage .ph{fill:none;stroke:#fff;stroke-width:.9;opacity:.6;stroke-linecap:butt;stroke-linejoin:round}
+#stage .po.up{stroke-width:6.6;stroke-linecap:round}#stage .pi.up{stroke:var(--peri);stroke-width:3.4;stroke-linecap:round}
+#stage .ring{fill:var(--link-d);stroke-width:1.4}
+#stage .rb{fill:#d9d2ff;stroke:#5b4bd0;stroke-width:1.4;stroke-linejoin:round}
+#stage .rbh{fill:none;stroke:#5b4bd0;stroke-width:1.3;stroke-dasharray:3 3;stroke-linejoin:round;opacity:.6}
+#stage .rbc{fill:#5b4bd0;stroke:none}
+#stage .cut{opacity:0}#stage .cut.on{opacity:1}
+#stage .zh{fill:#dbe8fc;stroke:#6b7bb8;stroke-width:1.5;stroke-dasharray:3 6;stroke-linejoin:round}
+#stage .csh{fill:none;stroke:var(--navy);stroke-width:6.6;stroke-linecap:butt;stroke-linejoin:round}
+#stage .shl{opacity:.09}
+#stage .shl .sh{fill-opacity:1}
+#stage .za{fill:#fdecc8;stroke:#a8700a;stroke-width:1.8;stroke-dasharray:6 4;stroke-linejoin:round}
+#stage .zb{fill:#dcefd5;stroke:#4c8a3a;stroke-width:2.4;stroke-dasharray:1.5 5;stroke-linecap:round;stroke-linejoin:round}
+#stage .hatch{fill:url(#hatch);stroke:none}
+#stage .glass{--ge:#4a63c4;--gf:#9db6f2}
+#stage .glass.ga{--ge:#a8700a;--gf:#f2b84a}
+#stage .glass.gb{--ge:#4c8a3a;--gf:#7fc46a}
+#stage .glass polygon{fill:var(--gf);stroke:var(--ge);stroke-width:1.5;stroke-linejoin:round}
+#stage .glass .gfl{fill-opacity:.2;stroke:none}
+#stage .glass .gwb{fill-opacity:.2}
+#stage .glass .gwf{fill-opacity:.1}
+#stage .glass .gtp{fill-opacity:.22}
+#stage .glass.fill-only polygon{stroke:none}#stage .glass.ge-only polygon{fill:none}
+#stage .gring{fill:none;stroke:var(--ge,var(--navy));stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#stage .vio .bt{fill:#cfc6f7}#stage .vio .br{fill:#9d8fe9}#stage .vio .bl{fill:#b3a7f1}
+#stage .amb .bt{fill:#f0b94f}#stage .amb .br{fill:#d99a2b}#stage .amb .bl{fill:#bf8420}
+#stage .grn .bt{fill:#7fbf6a}#stage .grn .br{fill:#63a64f}#stage .grn .bl{fill:#4c8a3a}
+#stage .lg .pillp{opacity:0;pointer-events:none;transition:opacity .25s var(--ease-out)}
+#stage .lg.now .pillp,#stage .lg.open .pillp,#stage .lg:hover .pillp,#stage .lg:focus-visible .pillp{opacity:1}
+#stage .pilb{transform-box:fill-box;transform-origin:center;transform:translate(var(--tx,0px),var(--ty,0px)) scale(var(--pk,1))}
+#stage .lg .hit{fill:transparent;pointer-events:all}
+#stage .lg{outline:none;cursor:pointer}
+#stage .pinring{fill:var(--navy);opacity:.16;transform-box:fill-box;transform-origin:center;transform:scale(var(--pk,1));transition:transform .25s var(--ease-out),opacity .25s var(--ease-out)}
+#stage .pindot{fill:var(--navy);stroke:#fff;stroke-width:2;transform-box:fill-box;transform-origin:center;transform:scale(var(--pk,1))}
+#stage .lg.on:not(.now) .pinring{animation:pinpulse 2.6s ease-in-out 2}
+#stage .lg:hover .pinring,#stage .lg.open .pinring{animation:none;transform:scale(calc(var(--pk,1)*1.45));opacity:.3}
+#stage .lg:focus-visible .pinring{animation:none;transform:scale(calc(var(--pk,1)*1.45));opacity:1;fill:#fff;stroke:var(--navy);stroke-width:2.2}
+@keyframes pinpulse{0%,100%{transform:scale(calc(var(--pk,1)*.85));opacity:.14}50%{transform:scale(calc(var(--pk,1)*1.2));opacity:.26}}
+#stage .el:not(.on){pointer-events:none}
+#stage:has(.lg:hover,.lg.open,.lg:focus-visible) .tl.on{opacity:.2}
+#stage .fln{font:700 11px var(--font-sans);letter-spacing:.05em}
+#stage .mw{fill:none;stroke:#fff;stroke-width:34;stroke-linecap:round;stroke-linejoin:round}
+#stage .pkh{fill:var(--kcol,var(--packet));opacity:.3}#stage .pkc{fill:var(--kcol,var(--packet));stroke:#fff;stroke-width:2.2}
+#stage .pk[data-k="A"]{--kcol:var(--ka)}#stage .pk[data-k="B"]{--kcol:var(--kb)}#stage .pk[data-k="C"]{--kcol:var(--kc)}
+#stage .pkv{transform:scale(var(--pk,1));transition:opacity .25s var(--ease-out)}
+#stage[data-pf="A"] .pk:not([data-k="A"]) .pkv,#stage[data-pf="B"] .pk:not([data-k="B"]) .pkv,#stage[data-pf="C"] .pk:not([data-k="C"]) .pkv{opacity:.16}
+#stage .dash{fill:none;stroke:#5b4bd0;opacity:.55;stroke-width:2.8;stroke-dasharray:.1 7;stroke-linecap:round}
+
+/* entrances: objects drop onto the platform; cables are drawn; plugs seat */
+#stage .el{opacity:0;transition:opacity .22s var(--ease-out)}
+#stage .el.on{opacity:1;transition:opacity .4s var(--ease-out);animation:drop .7s var(--ease) both}
+@keyframes drop{from{transform:translateY(-12px)}to{transform:none}}
+#stage .draw{opacity:0;--rest:1}
+#stage .draw.on{opacity:1;--rest:var(--p1,0)}
+#stage .draw.on.full{--rest:0}
+#stage .draw path{stroke-dasharray:1;stroke-dashoffset:var(--rest);transition:stroke-dashoffset .9s var(--ease)}
+#stage .draw.late,#stage .draw.late path{transition-delay:.55s}
+#stage path.dp{opacity:0;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .9s var(--ease),opacity 0s linear .9s}
+#stage path.dp.on{opacity:1;stroke-dashoffset:0;transition:stroke-dashoffset .9s var(--ease)}
+#stage path.dp.mw:not(.on){transition:opacity .18s linear,stroke-dashoffset 0s linear .18s}
+#stage path.dp.late.on{transition-delay:.55s}
+#stage path.dp.leg{transition:stroke-dashoffset .5s var(--ease),opacity 0s linear .5s}
+#stage path.dp.leg.on{transition:stroke-dashoffset .5s var(--ease)}
+#stage path.dp.late.leg.on{transition-delay:1.45s}
+#stage .plug{opacity:0;transform:translate(var(--hx),var(--hy));transition:opacity .25s var(--ease-out),transform .5s var(--ease)}
+#stage .plug.on{opacity:1;transition:opacity .25s var(--ease-out) .9s,transform .5s var(--ease)}
+#stage .plug.on.full{transform:none}
+#stage .plug.late.on{transition:opacity .25s var(--ease-out) 1.3s,transform .5s var(--ease)}
+#stage .plug.late.on.full{transition:opacity .25s var(--ease-out) 1.3s,transform .5s var(--ease) 1.45s}
+.static #stage *,.static .seg .thumb{transition:none!important;animation:none!important}
+
+/* caption */
+.cap{margin:12px 0 0;padding:18px 20px 20px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
+.cap-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}
+.cap-top code{padding:3px 9px;border-radius:8px;background:var(--pale);color:var(--navy);font-weight:500}
+.cap-n{font:500 13px var(--font-mono);color:var(--text-3);font-variant-numeric:tabular-nums}
+.cap h2{margin:0 0 6px;font-size:1.2rem;line-height:1.3;font-weight:700;letter-spacing:-.01em}
+.cap p{margin:0;font-size:.95rem;color:var(--text-2);line-height:1.65;max-width:68ch;text-wrap:pretty}
+.cap code{padding:1px 6px;border-radius:6px;background:var(--pale);color:var(--text);white-space:normal;overflow-wrap:anywhere;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+
+/* step track: dots on a line, a fill for progress and a timer segment for autoplay */
+.nav{display:flex;align-items:center;gap:10px;margin:14px 0 0}
+.nav .btn{flex:none;display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer;color:var(--text-2);
+  transition:border-color .2s var(--ease),color .2s var(--ease),background-color .2s var(--ease),transform .15s var(--ease)}
+.nav .btn:hover{border-color:var(--line-2);color:var(--text)}
+.nav .btn:active{transform:scale(.94)}
+.nav .btn[disabled]{opacity:.4;cursor:default}
+.nav .btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav .btn.pp[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:var(--surface)}
+.track{position:relative;flex:1;min-width:0;height:40px;--p:0}
+.track .rail,.track .fill,.track .timer{position:absolute;top:50%;height:4px;margin-top:-2px;border-radius:2px;left:14px;right:14px}
+.track .rail{background:var(--peri)}
+.track .fill{background:var(--blue);transform-origin:left center;transform:scaleX(var(--p));transition:transform .5s var(--ease)}
+.track .timer{background:color-mix(in srgb,var(--blue) 45%,var(--peri));transform-origin:left center;transform:scaleX(0);left:0;right:auto;width:0}
+.track ol{position:absolute;inset:0;margin:0;padding:0;list-style:none;display:flex;justify-content:space-between;align-items:center}
+.track li{position:relative}
+.node{position:relative;display:grid;place-items:center;width:28px;height:28px;padding:0;border:1.5px solid var(--line-2);border-radius:50%;background:var(--surface);cursor:pointer;
+  font:600 12px var(--font-sans);color:var(--text-2);font-variant-numeric:tabular-nums;transition:background-color .3s var(--ease),border-color .3s var(--ease),color .3s var(--ease),transform .3s var(--ease)}
+.node:hover{border-color:var(--blue);color:var(--text)}
+.node.done{border-color:var(--blue);background:var(--pale);color:var(--navy)}
+.node.cur{border-color:var(--blue-d);background:var(--blue-d);color:#fff;transform:scale(1.18)}
+.node::after{content:attr(data-label);position:absolute;bottom:calc(100% + 10px);left:50%;translate:-50% 4px;padding:4px 9px;border-radius:8px;background:var(--navy);color:var(--surface);
+  font:600 12px var(--font-sans);white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s var(--ease),translate .2s var(--ease)}
+.node:hover::after,.node:focus-visible::after{opacity:1;translate:-50% 0}
+.track li:first-child .node::after{left:0;translate:0 4px}.track li:first-child .node:hover::after{translate:0 0}
+.track li:last-child .node::after{left:auto;right:0;translate:0 4px}.track li:last-child .node:hover::after{translate:0 0}
+.legend{display:none;flex-wrap:wrap;gap:6px 16px;margin:10px 0 0;padding:0;list-style:none;font:600 13px/1.3 var(--font-sans);color:var(--text)}
+.legend li{display:none;align-items:center;gap:7px}.legend li.on{display:flex}
+.legend i{flex:none;width:24px;height:14px;border-radius:3px;border:2px solid}
+.plegend{display:flex;flex-wrap:wrap;gap:8px 10px;margin:10px 0 0;padding:0;list-style:none;min-height:44px}
+.plegend li{display:none}.plegend li.on{display:block}
+.pchip{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:4px 14px 4px 6px;border:1.5px solid var(--line-2);border-radius:999px;background:var(--surface);color:var(--text);
+  font:600 13px/1.2 var(--font-sans);cursor:pointer;transition:background .2s var(--ease-out),color .2s var(--ease-out),border-color .2s var(--ease-out)}
+.pchip svg{flex:none;width:28px;height:28px}
+.pchip:hover{border-color:var(--navy)}
+.pchip[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:#fff}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.note{margin:18px 0 0;color:var(--text-3);font-size:.8125rem;max-width:62ch}
+.note code{font-family:var(--font-mono);font-size:.92em;padding:1px 5px;border-radius:5px;background:var(--pale);color:var(--text)}
+
+@media (max-width:560px){
+  .legend{display:flex}
+  #stage .fln,#stage .fln2{display:none}
+}
+@media (max-width:520px){
+  .seg .tab svg{display:none}.seg .tab{font-size:12px;padding:0 4px}
+  .cap{padding:16px}
+  .nav{flex-wrap:wrap;gap:8px}
+  .track{order:-1;flex:0 0 100%;height:44px}
+  .nav .btn{flex:1}
+  .node{width:26px;height:26px;font-size:11px}
+  .track .rail,.track .fill{left:13px;right:13px}
+}
+@media (prefers-reduced-motion:reduce){
+  #stage .el.on{animation:none}
+  #stage .el,#stage path.dp,#stage .plug{transition:none}
+  #stage .lg.on:not(.now) .pinring,#stage .lg .pinring{animation:none}
+  #stage .led.lit{animation:none}
+  .seg .thumb,.track .fill,.node{transition-duration:.01s}
+}
+</style>
+<main>
+<h1>NAT and published ports</h1>
+<p class="lede">How a container on the bridge reaches the outside, and how a port of the host reaches the container, step by step, with the command that does each step.</p>
+<div class="seg" id="tabs" role="tablist" aria-label="Direction"><span class="thumb" aria-hidden="true"></span></div>
+<section class="scene" id="panel" role="tabpanel">
+<div class="stage-wrap"><svg id="stage" width="100%" viewBox="20 40 640 400" role="group" aria-label="Diagram of the host machine and its networks. The text below the controls describes each step."><defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="7" stroke="#fff" stroke-opacity=".6" stroke-width="2.2"/></pattern></defs><g data-scene="out"><mask id="gm-out" maskUnits="userSpaceOnUse" x="0" y="0" width="680" height="480"><rect width="680" height="480" fill="#fff"/><g mask="url(#rm1)"><g class="cut" data-at="2"><polygon points="377.4,248.8 500.6,310.4 487.4,317.0 364.2,255.4" style="fill:#000;stroke:#000;stroke-width:5;stroke-linejoin:round"/></g></g></mask><polygon class="bsl" points="32.0,260.0 340.0,414.0 340.0,392.0 32.0,238.0"/><polygon class="bsr" points="648.0,260.0 340.0,414.0 340.0,392.0 648.0,238.0"/><polygon class="bst" points="340.0,84.0 648.0,238.0 340.0,392.0 32.0,238.0"/><polygon class="pinset" points="340.0,99.4 617.2,238.0 340.0,376.6 62.8,238.0"/><ellipse class="screw" cx="340.0" cy="91.7" rx="3.4" ry="1.7"/><ellipse class="screw" cx="632.6" cy="238.0" rx="3.4" ry="1.7"/><ellipse class="screw" cx="340.0" cy="384.3" rx="3.4" ry="1.7"/><ellipse class="screw" cx="47.4" cy="238.0" rx="3.4" ry="1.7"/><polygon class="socket" points="502.8,328.2 485.2,337.0 485.2,325.1 502.8,316.3"/><polygon class="jackin" points="499.7,327.1 488.3,332.8 488.3,326.2 499.7,320.5"/><polygon class="gl" points="489.2,333.3 501.3,339.3 501.3,331.0 489.2,324.9"/><polygon class="gr" points="510.9,334.5 501.3,339.3 501.3,331.0 510.9,326.1"/><polygon class="gt" points="498.8,320.1 510.9,326.1 501.3,331.0 489.2,324.9"/><g class="uplinkg"><path class="po up" d="M506.1 332.7 L524.8 342.1 L551.2 355.3"/><path class="pi up" d="M506.1 332.7 L524.8 342.1 L551.2 355.3"/></g><g class="el" data-at="1"><g class="glass"><polygon class="gfl" points="340.0,193.3 428.0,237.3 340.0,281.3 252.0,237.3"/></g></g><g class="el" data-at="1"><g class="glass ga"><polygon class="gfl" points="168.4,184.5 243.2,221.9 137.6,274.7 62.8,237.3"/></g></g><g mask="url(#rm1)"><polygon class="rb" points="377.4,248.8 500.6,310.4 487.4,317.0 364.2,255.4"/><polygon class="rbc" points="396.0,264.7 379.1,261.4 387.3,260.3 389.4,256.2"/><polygon class="rbc" points="418.0,275.7 401.1,272.4 409.3,271.3 411.4,267.2"/><polygon class="rbc" points="440.0,286.7 423.1,283.4 431.3,282.3 433.4,278.2"/><polygon class="rbc" points="462.0,297.7 445.1,294.4 453.3,293.3 455.4,289.2"/><polygon class="rbc" points="484.0,308.7 467.1,305.4 475.3,304.3 477.4,300.2"/></g><g class="shl"><polygon class="sh" points="340.0,211.6 412.6,247.9 351.0,278.7 278.4,242.4"/><g class="el" data-at="1"><polygon class="sh" points="168.4,202.8 227.8,232.5 148.6,272.1 89.2,242.4"/></g><g class="el" data-at="1"><polygon class="sh" points="182.0,243.9 192.4,249.1 182.7,253.9 172.4,248.8"/></g><g class="plug" data-at="1" data-full="1" style="--hx:-15.4px;--hy:7.7px"><g transform="translate(-46.2,152.9)"><polygon class="sh" points="335.2,94.3 348.1,100.8 336.0,106.9 323.1,100.4"/></g></g><g class="el" data-at="1"><g transform="matrix(22.000,11.000,-22.000,11.000,340.0,83.56)"><path class="csh" style="stroke-width:0.36" d="M4.020 11.100 L6.200 11.100 Q6.500 11.100 6.500 10.800 L6.500 9.850"/></g><g transform="matrix(22.000,11.000,-22.000,11.000,340.0,83.56)"><path class="csh" style="stroke-width:0.36" d="M6.500 9.910 L6.500 9.150"/></g></g><g class="el" data-at="2" data-to="2"><polygon class="sh" points="383.8,252.2 395.2,257.9 371.0,270.0 359.6,264.3"/></g><g class="el" data-at="3" data-to="3"><polygon class="sh" points="422.5,271.5 433.9,277.2 409.7,289.4 398.3,283.6"/></g><g class="el vio" data-at="5"><polygon class="sh" points="480.4,295.4 493.6,302.0 459.2,319.2 446.0,312.6"/></g></g><g class="el" data-at="1"><g class="glass ga"><polygon class="gwb" points="168.4,185.2 62.8,238.0 62.8,179.7 168.4,126.9"/><polygon class="gwb" points="168.4,185.2 243.2,222.6 243.2,164.3 168.4,126.9"/></g></g><g class="el amb" data-at="1"><polygon class="wl" points="89.2,238.0 137.6,262.2 137.6,227.4 89.2,203.2"/><polygon class="wr" points="216.8,222.6 137.6,262.2 137.6,227.4 216.8,187.8"/><polygon class="wt" points="168.4,163.6 216.8,187.8 137.6,227.4 89.2,203.2"/><polygon class="bl" points="85.7,203.2 137.6,229.2 137.6,222.2 85.7,196.2"/><polygon class="br" points="220.3,187.8 137.6,229.2 137.6,222.2 220.3,180.8"/><polygon class="bt" points="168.4,154.8 220.3,180.8 137.6,222.2 85.7,196.2"/><line class="rib" x1="204.7" y1="224.7" x2="204.7" y2="197.9"/><line class="rib" x1="193.7" y1="230.2" x2="193.7" y2="203.4"/><line class="rib" x1="160.7" y1="246.7" x2="160.7" y2="219.9"/><line class="rib" x1="149.7" y1="252.2" x2="149.7" y2="225.3"/><line class="rib" x1="113.4" y1="247.9" x2="113.4" y2="217.5"/><line class="rib heavy" x1="106.4" y1="232.9" x2="106.4" y2="224.6"/><line class="rib heavy" x1="120.4" y1="240.0" x2="120.4" y2="231.6"/><polygon class="wl" points="125.7,188.5 153.0,202.1 153.0,199.1 125.7,185.4"/><polygon class="wr" points="180.3,188.5 153.0,202.1 153.0,199.1 180.3,185.4"/><polygon class="wt" points="153.0,171.8 180.3,185.4 153.0,199.1 125.7,185.4"/><polygon class="die" points="153.0,176.2 171.5,185.4 153.0,194.7 134.5,185.4"/><ellipse class="dotw" cx="153.0" cy="180.7" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="148.3" cy="183.1" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="143.6" cy="185.4" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="157.7" cy="183.1" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="153.0" cy="185.4" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="148.3" cy="187.8" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="162.4" cy="185.4" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="157.7" cy="187.8" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="153.0" cy="190.1" rx="1.5" ry="0.8"/><g class="el" data-at="1"><polygon class="plate" points="185.6,237.1 168.8,245.5 168.8,230.1 185.6,221.7"/><polygon class="socket" points="182.0,235.4 172.4,240.2 172.4,231.8 182.0,227.0"/></g></g><g class="el" data-at="1"><g class="glass"><polygon class="gwb" points="340.0,194.0 252.0,238.0 252.0,179.7 340.0,135.7"/><polygon class="gwb" points="340.0,194.0 428.0,238.0 428.0,179.7 340.0,135.7"/></g></g><polygon class="wl" points="278.4,238.0 340.0,268.8 340.0,240.2 278.4,209.4"/><polygon class="wr" points="401.6,238.0 340.0,268.8 340.0,240.2 401.6,209.4"/><polygon class="wt" points="340.0,178.6 401.6,209.4 340.0,240.2 278.4,209.4"/><polygon class="die" points="340.0,185.2 388.4,209.4 340.0,233.6 291.6,209.4"/><polygon class="socket" points="289.8,238.9 297.8,242.8 297.8,234.9 289.8,231.0"/><circle id="ledA" class="led" cx="293.8" cy="226.8" r="2.3"/><polygon class="socket" points="390.2,238.9 382.2,242.8 382.2,234.9 390.2,231.0"/><circle id="ledB" class="led" cx="386.2" cy="226.8" r="2.3"/><polygon class="socket" points="320.6,254.3 328.6,258.2 328.6,250.3 320.6,246.4"/><circle class="led" cx="324.6" cy="242.2" r="2.3"/><polygon class="socket" points="359.4,254.3 351.4,258.2 351.4,250.3 359.4,246.4"/><circle class="led" cx="355.4" cy="242.2" r="2.3"/><g class="el" data-at="1"><g class="glass ga"><polyline class="gring" points="195.1,233.2 196.1,234.0 196.8,235.3 197.0,236.9 196.8,238.7 196.1,240.6 195.1,242.5 193.7,244.3 192.1,245.7 190.4,246.8 188.7,247.4 187.1,247.6 185.7,247.2"/></g><g class="glass "><polyline class="gring" points="275.9,236.5 274.9,237.3 274.2,238.6 274.0,240.2 274.2,242.0 274.9,243.9 275.9,245.8 277.3,247.6 278.9,249.0 280.6,250.1 282.3,250.7 283.9,250.9 285.3,250.5"/></g></g><g class="el" data-at="1"><polygon class="gl" points="172.4,240.2 179.4,243.7 179.4,235.4 172.4,231.8"/><polygon class="gr" points="189.1,238.9 179.4,243.7 179.4,235.4 189.1,230.5"/><polygon class="gt" points="182.0,227.0 189.1,230.5 179.4,235.4 172.4,231.8"/><polygon class="ring" points="181.5,238.5 181.6,237.7 181.9,236.9 182.3,236.1 182.9,235.4 183.5,234.8 184.2,234.4 185.0,234.1 185.6,234.1 186.2,234.2 186.6,234.6 186.9,235.1 187.0,235.7 186.9,236.5 186.6,237.3 186.2,238.1 185.6,238.8 185.0,239.4 184.2,239.9 183.5,240.1 182.9,240.2 182.3,240.0 181.9,239.7 181.6,239.2"/></g><g class="el" data-at="2" data-to="2"><polygon class="ol" points="359.6,259.9 366.6,263.4 366.6,252.4 359.6,248.9"/><polygon class="or" points="390.8,251.3 366.6,263.4 366.6,252.4 390.8,240.3"/><polygon class="ot" points="383.8,236.8 390.8,240.3 366.6,252.4 359.6,248.9"/><polygon class="stripe" points="381.1,238.5 387.4,241.6 382.6,244.0 376.3,240.9"/><polygon class="stripe" points="367.8,245.1 374.1,248.3 369.3,250.7 363.0,247.6"/></g><g class="el" data-at="1"><g class="glass ga fill-only"><polygon class="gwf" points="243.2,222.6 137.6,275.4 137.6,217.1 243.2,164.3"/><polygon class="gwf" points="62.8,238.0 137.6,275.4 137.6,217.1 62.8,179.7"/><polygon class="gtp" points="168.4,126.9 243.2,164.3 137.6,217.1 62.8,179.7"/></g></g><g class="el" data-at="1"><g class="glass fill-only"><polygon class="gwf" points="428.0,238.0 340.0,282.0 340.0,223.7 428.0,179.7"/><polygon class="gwf" points="252.0,238.0 340.0,282.0 340.0,223.7 252.0,179.7"/><polygon class="gtp" points="340.0,135.7 428.0,179.7 340.0,223.7 252.0,179.7"/></g></g><g mask="url(#gm-out)"><g class="el" data-at="1"><g class="glass ga ge-only"><polygon class="gwf" points="243.2,222.6 137.6,275.4 137.6,217.1 243.2,164.3"/><polygon class="gwf" points="62.8,238.0 137.6,275.4 137.6,217.1 62.8,179.7"/><polygon class="gtp" points="168.4,126.9 243.2,164.3 137.6,217.1 62.8,179.7"/></g></g><g class="el" data-at="1"><g class="glass ge-only"><polygon class="gwf" points="428.0,238.0 340.0,282.0 340.0,223.7 428.0,179.7"/><polygon class="gwf" points="252.0,238.0 340.0,282.0 340.0,223.7 252.0,179.7"/><polygon class="gtp" points="340.0,135.7 428.0,179.7 340.0,223.7 252.0,179.7"/></g></g></g><g class="plug" data-at="1" data-full="1" style="--hx:-15.4px;--hy:7.7px"><g transform="translate(-46.2,152.9)"><polygon class="gl" points="323.1,91.8 332.7,96.7 332.7,88.3 323.1,83.4"/><polygon class="gr" points="344.8,90.6 332.7,96.7 332.7,88.3 344.8,82.2"/><polygon class="gt" points="335.2,77.4 344.8,82.2 332.7,88.3 323.1,83.4"/><polygon class="ring" points="330.6,91.4 330.6,90.7 330.3,89.9 329.8,89.1 329.3,88.4 328.6,87.7 327.9,87.3 327.2,87.0 326.5,87.0 326.0,87.1 325.5,87.5 325.2,88.0 325.1,88.7 325.2,89.4 325.5,90.2 326.0,91.0 326.5,91.7 327.2,92.4 327.9,92.8 328.6,93.1 329.3,93.1 329.8,93.0 330.3,92.6 330.6,92.1"/></g></g><path class="po dp po" data-at="1" d="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L266.3 250.6" pathLength="1"/><path class="po dp po leg" data-at="1" d="M265.0 251.3 L281.7 242.9" pathLength="1"/><path class="pi dp pi" data-at="1" d="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L266.3 250.6" pathLength="1"/><path class="pi dp pi leg" data-at="1" d="M265.0 251.3 L281.7 242.9" pathLength="1"/><path class="ph dp ph" data-at="1" d="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L266.3 250.6" pathLength="1" transform="translate(-.7,-.9)"/><path class="ph dp ph leg" data-at="1" d="M265.0 251.3 L281.7 242.9" pathLength="1" transform="translate(-.7,-.9)"/><g class="el" data-at="1"><g class="glass ga"><polyline class="gring" points="185.7,247.2 184.7,246.4 184.0,245.1 183.8,243.5 184.0,241.7 184.7,239.8 185.7,237.9 187.1,236.1 188.7,234.7 190.4,233.6 192.1,233.0 193.7,232.8 195.1,233.2"/></g><g class="glass "><polyline class="gring" points="285.3,250.5 286.3,249.7 287.0,248.4 287.2,246.8 287.0,245.0 286.3,243.1 285.3,241.2 283.9,239.4 282.3,238.0 280.6,236.9 278.9,236.3 277.3,236.1 275.9,236.5"/></g></g><mask id="rm1" maskUnits="userSpaceOnUse" x="0" y="0" width="680" height="480"><path class="dp mw" data-at="2" d="M370.8 252.1 L494.0 313.7 L494.0 320.7" pathLength="1"/></mask><g mask="url(#rm1)"><polygon class="rb" points="500.6,310.4 487.4,317.0 487.4,324.0 500.6,317.4"/></g><g class="el" data-at="3" data-to="3"><polygon class="ol" points="398.3,279.2 405.3,282.8 405.3,271.8 398.3,268.2"/><polygon class="or" points="429.5,270.6 405.3,282.8 405.3,271.8 429.5,259.6"/><polygon class="ot" points="422.5,256.1 429.5,259.6 405.3,271.8 398.3,268.2"/><polygon class="stripe" points="419.8,257.8 426.1,261.0 421.3,263.4 415.0,260.3"/><polygon class="stripe" points="406.5,264.5 412.8,267.6 408.0,270.1 401.7,266.9"/></g><g class="el vio" data-at="5"><polygon class="sh" points="480.4,295.4 493.6,302.0 459.2,319.2 446.0,312.6"/><polygon class="bl" points="474.2,294.1 480.8,297.4 480.8,272.1 474.2,268.8"/><polygon class="br" points="487.0,294.3 480.8,297.4 480.8,272.1 487.0,269.0"/><polygon class="bt" points="480.4,265.7 487.0,269.0 480.8,272.1 474.2,268.8"/><polygon class="bl" points="446.0,308.2 452.6,311.5 452.6,286.2 446.0,282.9"/><polygon class="br" points="458.8,308.4 452.6,311.5 452.6,286.2 458.8,283.1"/><polygon class="bt" points="452.2,279.8 458.8,283.1 452.6,286.2 446.0,282.9"/><polygon class="bl" points="445.2,282.4 453.5,286.6 453.5,280.9 445.2,276.7"/><polygon class="br" points="487.8,269.5 453.5,286.6 453.5,280.9 487.8,263.7"/><polygon class="bt" points="479.5,259.6 487.8,263.7 453.5,280.9 445.2,276.7"/></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="socker0  10.0.0.1"><circle class="hit" cx="340.0" cy="178.6" r="14"/><circle class="pinring" cx="340.0" cy="178.6" r="9"/><circle class="pindot" cx="340.0" cy="178.6" r="4.4"/><g class="pillp"><line class="lead" x1="340.0" y1="154.6" x2="340.0" y2="178.6"/><g class="pilb"><rect class="tagsh" x="264.0" y="131.6" width="156" height="26" rx="13"/><rect class="tag" x="262.0" y="128.6" width="156" height="26" rx="13"/><text class="lab" x="340.0" y="142.1" text-anchor="middle" dominant-baseline="central">socker0  10.0.0.1</text></g></g></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="10.0.0.2"><circle class="hit" cx="168.4" cy="154.8" r="14"/><circle class="pinring" cx="168.4" cy="154.8" r="9"/><circle class="pindot" cx="168.4" cy="154.8" r="4.4"/><g class="pillp"><line class="lead" x1="168.4" y1="130.8" x2="168.4" y2="154.8"/><g class="pilb"><rect class="tagsh" x="120.4" y="107.8" width="100" height="26" rx="13"/><rect class="tag" x="118.4" y="104.8" width="100" height="26" rx="13"/><text class="lab" x="168.4" y="118.3" text-anchor="middle" dominant-baseline="central">10.0.0.2</text></g></g></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="network A"><circle class="hit" cx="113.4" cy="154.4" r="14"/><circle class="pinring" cx="113.4" cy="154.4" r="9"/><circle class="pindot" cx="113.4" cy="154.4" r="4.4"/><g class="pillp"><line class="lead" x1="78.5" y1="84.7" x2="113.4" y2="154.4"/><g class="pilb"><rect class="tagsh" x="30.5" y="74.7" width="100" height="26" rx="13"/><rect class="tag" x="28.5" y="71.7" width="100" height="26" rx="13"/><text class="lab" x="78.5" y="85.2" text-anchor="middle" dominant-baseline="central">network A</text></g></g></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="host network"><circle class="hit" cx="263.0" cy="174.2" r="14"/><circle class="pinring" cx="263.0" cy="174.2" r="9"/><circle class="pindot" cx="263.0" cy="174.2" r="4.4"/><g class="pillp"><line class="lead" x1="219.2" y1="86.6" x2="263.0" y2="174.2"/><g class="pilb"><rect class="tagsh" x="161.2" y="76.6" width="120" height="26" rx="13"/><rect class="tag" x="159.2" y="73.6" width="120" height="26" rx="13"/><text class="lab" x="219.2" y="87.1" text-anchor="middle" dominant-baseline="central">host network</text></g></g></g><g class="el packetwrap" data-at="2" data-to="2"><g class="pk" data-k="C"><g class="pkv"><circle class="pkh" r="12"/><circle class="pkc" r="8"/><circle r="4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4.7,0 H4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M0,-4.7 C-3,-2.3 -3,2.3 0,4.7 C3,2.3 3,-2.3 0,-4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><animateMotion dur="6.7s" begin="0s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear" path="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L260.0 253.8 Q266.3 250.6 272.6 247.5 L275.6 246.0 Q281.7 242.9 287.8 239.9 L293.2 237.2 Q293.8 236.9 294.4 236.6 L294.4 236.6 Q294.9 236.3 295.4 236.1 L318.3 224.6 Q324.6 221.5 330.9 224.6 L366.7 242.6 Q369.7 244.0 369.7 247.3 L369.7 250.7"/><animate attributeName="opacity" values="0.00;1.00;1.00;0.30;1.00;0.00;0.30;0.00;1.00" keyTimes="0.0000;0.0600;0.5605;0.5845;0.8600;0.9600;0.9880;1.0000;1.0000" dur="6.7s" begin="0s" repeatCount="indefinite"/></g></g><g class="el packetwrap" data-at="3" data-to="3"><g class="pk" data-k="C"><g class="pkv"><circle class="pkh" r="12"/><circle class="pkc" r="8"/><circle r="4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4.7,0 H4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M0,-4.7 C-3,-2.3 -3,2.3 0,4.7 C3,2.3 3,-2.3 0,-4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><animateMotion dur="8.1s" begin="0s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear" path="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L260.0 253.8 Q266.3 250.6 272.6 247.5 L275.6 246.0 Q281.7 242.9 287.8 239.9 L293.2 237.2 Q293.8 236.9 294.4 236.6 L294.4 236.6 Q294.9 236.3 295.4 236.1 L318.3 224.6 Q324.6 221.5 330.9 224.6 L366.7 242.6 Q369.7 244.0 369.7 247.3 L369.7 249.7 Q369.7 250.7 370.2 251.4 L370.2 251.4 Q370.8 252.1 371.6 252.5 L409.3 271.3"/><animate attributeName="opacity" values="0.00;1.00;1.00;0.30;0.30;1.00;1.00;0.00;0.00" keyTimes="0.0000;0.0600;0.4613;0.4853;0.8217;0.8457;0.8600;0.9600;1.0000" dur="8.1s" begin="0s" repeatCount="indefinite"/></g></g><g class="el packetwrap" data-at="4" data-to="4"><g class="pk" data-k="C"><g class="pkv"><circle class="pkh" r="12"/><circle class="pkc" r="8"/><circle r="4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4.7,0 H4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M0,-4.7 C-3,-2.3 -3,2.3 0,4.7 C3,2.3 3,-2.3 0,-4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><animateMotion dur="13.5s" begin="0s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear" path="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L260.0 253.8 Q266.3 250.6 272.6 247.5 L275.6 246.0 Q281.7 242.9 287.8 239.9 L293.2 237.2 Q293.8 236.9 294.4 236.6 L294.4 236.6 Q294.9 236.3 295.4 236.1 L318.3 224.6 Q324.6 221.5 330.9 224.6 L366.7 242.6 Q369.7 244.0 369.7 247.3 L369.7 249.7 Q369.7 250.7 370.2 251.4 L370.2 251.4 Q370.8 252.1 371.6 252.5 L488.2 310.8 Q494.0 313.7 494.0 320.2 L494.0 320.2 Q494.0 326.7 499.8 329.6 L500.1 329.7 Q506.1 332.7 512.2 335.7 L518.5 338.9 Q524.8 342.1 531.1 345.2 L551.2 355.3"/><animate attributeName="opacity" values="0.00;1.00;1.00;0.30;0.30;1.00;1.00;0.00" keyTimes="0.0000;0.0600;0.2726;0.2966;0.4893;0.5133;0.9200;1.0000" dur="13.5s" begin="0s" repeatCount="indefinite"/></g></g><g class="el packetwrap" data-at="5" data-to="5" data-ov="1"><g class="pk" data-k="C"><g class="pkv"><circle class="pkh" r="12"/><circle class="pkc" r="8"/><circle r="4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4.7,0 H4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M0,-4.7 C-3,-2.3 -3,2.3 0,4.7 C3,2.3 3,-2.3 0,-4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><animateMotion dur="13.5s" begin="0s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear" path="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L260.0 253.8 Q266.3 250.6 272.6 247.5 L275.6 246.0 Q281.7 242.9 287.8 239.9 L293.2 237.2 Q293.8 236.9 294.4 236.6 L294.4 236.6 Q294.9 236.3 295.4 236.1 L318.3 224.6 Q324.6 221.5 330.9 224.6 L366.7 242.6 Q369.7 244.0 369.7 247.3 L369.7 249.7 Q369.7 250.7 370.2 251.4 L370.2 251.4 Q370.8 252.1 371.6 252.5 L488.2 310.8 Q494.0 313.7 494.0 320.2 L494.0 320.2 Q494.0 326.7 499.8 329.6 L500.1 329.7 Q506.1 332.7 512.2 335.7 L518.5 338.9 Q524.8 342.1 531.1 345.2 L551.2 355.3"/><animate attributeName="opacity" values="0.00;1.00;1.00;0.30;0.30;1.00;1.00;0.00" keyTimes="0.0000;0.0600;0.2726;0.2966;0.4893;0.5133;0.9200;1.0000" dur="13.5s" begin="0s" repeatCount="indefinite"/></g></g><g class="el packetwrap" data-at="6" data-to="6"><g class="pk" data-k="C"><g class="pkv"><circle class="pkh" r="12"/><circle class="pkc" r="8"/><circle r="4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4.7,0 H4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M0,-4.7 C-3,-2.3 -3,2.3 0,4.7 C3,2.3 3,-2.3 0,-4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><animateMotion dur="26.9s" begin="0s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear" path="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L260.0 253.8 Q266.3 250.6 272.6 247.5 L275.6 246.0 Q281.7 242.9 287.8 239.9 L293.2 237.2 Q293.8 236.9 294.4 236.6 L294.4 236.6 Q294.9 236.3 295.4 236.1 L318.3 224.6 Q324.6 221.5 330.9 224.6 L366.7 242.6 Q369.7 244.0 369.7 247.3 L369.7 249.7 Q369.7 250.7 370.2 251.4 L370.2 251.4 Q370.8 252.1 371.6 252.5 L488.2 310.8 Q494.0 313.7 494.0 320.2 L494.0 320.2 Q494.0 326.7 499.8 329.6 L500.1 329.7 Q506.1 332.7 512.2 335.7 L518.5 338.9 Q524.8 342.1 531.1 345.2 L551.2 355.3"/><animate attributeName="opacity" values="1.00;1.00;0.30;0.30;1.00;1.00;0.30;0.30;1.00;1.00" keyTimes="0.0000;0.1303;0.1543;0.2386;0.2626;0.7374;0.7614;0.8457;0.8697;1.0000" dur="26.9s" begin="0s" repeatCount="indefinite"/></g></g><ellipse class="sh" cx="575.2" cy="388.0" rx="34.2" ry="6.6"/><path class="cloud" d="M534.9 374.7 a13 13 0 0 1 2 -24 a18 18 0 0 1 33 -7 a14 14 0 0 1 24 11 a12 12 0 0 1 -2 20 Z"/><path class="cloud-b" d="M574.8 380.4 a8 8 0 0 1 1 -15 a11 11 0 0 1 20 -3 a8.5 8.5 0 0 1 8 18 Z"/><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="Host: your machine"><circle class="hit" cx="186.0" cy="326.0" r="14"/><circle class="pinring" cx="186.0" cy="326.0" r="9"/><circle class="pindot" cx="186.0" cy="326.0" r="4.4"/><g class="pillp"><line class="lead" x1="158.3" y1="381.4" x2="186.0" y2="326.0"/><g class="pilb"><rect class="tagsh" x="78.8" y="371.4" width="163" height="26" rx="13"/><rect class="tag" x="76.8" y="368.4" width="163" height="26" rx="13"/><text class="lab" x="158.3" y="381.9" text-anchor="middle" dominant-baseline="central">Host: your machine</text></g></g></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="eth0"><circle class="hit" cx="501.3" cy="339.3" r="14"/><circle class="pinring" cx="501.3" cy="339.3" r="9"/><circle class="pindot" cx="501.3" cy="339.3" r="4.4"/><g class="pillp"><line class="lead" x1="501.3" y1="383.3" x2="501.3" y2="339.3"/><g class="pilb"><rect class="tagsh" x="472.3" y="373.3" width="62" height="26" rx="13"/><rect class="tag" x="470.3" y="370.3" width="62" height="26" rx="13"/><text class="lab" x="501.3" y="383.8" text-anchor="middle" dominant-baseline="central">eth0</text></g></g></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="the network"><circle class="hit" cx="560.2" cy="360.3" r="14"/><circle class="pinring" cx="560.2" cy="360.3" r="9"/><circle class="pindot" cx="560.2" cy="360.3" r="4.4"/><g class="pillp"><line class="lead" x1="560.2" y1="360.3" x2="560.2" y2="405.3"/><g class="pilb"><rect class="tagsh" x="514.7" y="408.3" width="113" height="26" rx="13"/><rect class="tag" x="512.7" y="405.3" width="113" height="26" rx="13"/><text class="lab" x="569.2" y="418.8" text-anchor="middle" dominant-baseline="central">the network</text></g></g></g><g class="el tl" data-at="2" data-to="2"><line class="lead" x1="375.2" y1="296.6" x2="375.2" y2="244.6"/><circle class="dot" cx="375.2" cy="244.6" r="3.2"/><g class="pilb"><rect class="tagsh" x="302.2" y="286.6" width="150" height="26" rx="13"/><rect class="tag" x="300.2" y="283.6" width="150" height="26" rx="13"/><text class="lab" x="375.2" y="297.1" text-anchor="middle" dominant-baseline="central">ip_forward is 0</text></g></g><g class="el tl" data-at="3" data-to="3"><line class="lead" x1="413.9" y1="315.9" x2="413.9" y2="263.9"/><circle class="dot" cx="413.9" cy="263.9" r="3.2"/><g class="pilb"><rect class="tagsh" x="320.9" y="305.9" width="190" height="26" rx="13"/><rect class="tag" x="318.9" y="302.9" width="190" height="26" rx="13"/><text class="lab" x="413.9" y="316.4" text-anchor="middle" dominant-baseline="central">FORWARD policy: DROP</text></g></g><g class="el tl" data-at="4" data-to="4"><line class="lead" x1="526.2" y1="292.3" x2="560.2" y2="360.3"/><circle class="dot" cx="560.2" cy="360.3" r="3.2"/><g class="pilb"><rect class="tagsh" x="421.2" y="282.3" width="214" height="26" rx="13"/><rect class="tag" x="419.2" y="279.3" width="214" height="26" rx="13"/><text class="lab" x="526.2" y="292.8" text-anchor="middle" dominant-baseline="central">no route back to 10.0.0.2</text></g></g><g class="el lg" data-at="5" data-now="5" tabindex="-1" role="button" aria-expanded="false" aria-label="table socker: masquerade"><circle class="hit" cx="466.5" cy="270.2" r="14"/><circle class="pinring" cx="466.5" cy="270.2" r="9"/><circle class="pindot" cx="466.5" cy="270.2" r="4.4"/><g class="pillp"><line class="lead" x1="466.5" y1="214.2" x2="466.5" y2="270.2"/><g class="pilb"><rect class="tagsh" x="365.5" y="204.2" width="206" height="26" rx="13"/><rect class="tag" x="363.5" y="201.2" width="206" height="26" rx="13"/><text class="lab" x="466.5" y="214.7" text-anchor="middle" dominant-baseline="central">table socker: masquerade</text></g></g></g><g class="el tl" data-at="5" data-to="5"><line class="lead" x1="382.7" y1="327.3" x2="410.4" y2="271.9"/><circle class="dot" cx="410.4" cy="271.9" r="3.2"/><g class="pilb"><rect class="tagsh" x="277.7" y="317.3" width="214" height="26" rx="13"/><rect class="tag" x="275.7" y="314.3" width="214" height="26" rx="13"/><text class="lab" x="382.7" y="327.8" text-anchor="middle" dominant-baseline="central">10.0.0.2 becomes the host</text></g></g><g class="el tl" data-at="6" data-to="6"><line class="lead" x1="175.5" y1="301.7" x2="144.2" y2="239.1"/><circle class="dot" cx="144.2" cy="239.1" r="3.2"/><g class="pilb"><rect class="tagsh" x="67.0" y="291.7" width="221" height="26" rx="13"/><rect class="tag" x="65.0" y="288.7" width="221" height="26" rx="13"/><text class="lab" x="175.5" y="302.2" text-anchor="middle" dominant-baseline="central">resolv.conf: a name server</text></g></g><g class="el tl" data-at="6" data-to="6"><line class="lead" x1="560.2" y1="284.3" x2="560.2" y2="360.3"/><circle class="dot" cx="560.2" cy="360.3" r="3.2"/><g class="pilb"><rect class="tagsh" x="477.2" y="274.3" width="170" height="26" rx="13"/><rect class="tag" x="475.2" y="271.3" width="170" height="26" rx="13"/><text class="lab" x="560.2" y="284.8" text-anchor="middle" dominant-baseline="central">name server 1.1.1.1</text></g></g></g><g data-scene="pub"><mask id="gm-pub" maskUnits="userSpaceOnUse" x="0" y="0" width="680" height="480"><rect width="680" height="480" fill="#fff"/><g mask="url(#rm2)"><g class="cut" data-at="2"><polygon points="377.4,248.8 500.6,310.4 487.4,317.0 364.2,255.4" style="fill:#000;stroke:#000;stroke-width:5;stroke-linejoin:round"/></g></g></mask><polygon class="bsl" points="32.0,260.0 340.0,414.0 340.0,392.0 32.0,238.0"/><polygon class="bsr" points="648.0,260.0 340.0,414.0 340.0,392.0 648.0,238.0"/><polygon class="bst" points="340.0,84.0 648.0,238.0 340.0,392.0 32.0,238.0"/><polygon class="pinset" points="340.0,99.4 617.2,238.0 340.0,376.6 62.8,238.0"/><ellipse class="screw" cx="340.0" cy="91.7" rx="3.4" ry="1.7"/><ellipse class="screw" cx="632.6" cy="238.0" rx="3.4" ry="1.7"/><ellipse class="screw" cx="340.0" cy="384.3" rx="3.4" ry="1.7"/><ellipse class="screw" cx="47.4" cy="238.0" rx="3.4" ry="1.7"/><polygon class="socket" points="502.8,328.2 485.2,337.0 485.2,325.1 502.8,316.3"/><polygon class="jackin" points="499.7,327.1 488.3,332.8 488.3,326.2 499.7,320.5"/><polygon class="gl" points="489.2,333.3 501.3,339.3 501.3,331.0 489.2,324.9"/><polygon class="gr" points="510.9,334.5 501.3,339.3 501.3,331.0 510.9,326.1"/><polygon class="gt" points="498.8,320.1 510.9,326.1 501.3,331.0 489.2,324.9"/><g class="uplinkg"><path class="po up" d="M506.1 332.7 L524.8 342.1 L551.2 355.3"/><path class="pi up" d="M506.1 332.7 L524.8 342.1 L551.2 355.3"/></g><g class="el" data-at="1"><g class="glass"><polygon class="gfl" points="340.0,193.3 428.0,237.3 340.0,281.3 252.0,237.3"/></g></g><g class="el" data-at="1"><g class="glass ga"><polygon class="gfl" points="168.4,184.5 243.2,221.9 137.6,274.7 62.8,237.3"/></g></g><g mask="url(#rm2)"><polygon class="rb" points="377.4,248.8 500.6,310.4 487.4,317.0 364.2,255.4"/><polygon class="rbc" points="396.0,264.7 379.1,261.4 387.3,260.3 389.4,256.2"/><polygon class="rbc" points="418.0,275.7 401.1,272.4 409.3,271.3 411.4,267.2"/><polygon class="rbc" points="440.0,286.7 423.1,283.4 431.3,282.3 433.4,278.2"/><polygon class="rbc" points="462.0,297.7 445.1,294.4 453.3,293.3 455.4,289.2"/><polygon class="rbc" points="484.0,308.7 467.1,305.4 475.3,304.3 477.4,300.2"/></g><g class="shl"><polygon class="sh" points="340.0,211.6 412.6,247.9 351.0,278.7 278.4,242.4"/><g class="el" data-at="1"><polygon class="sh" points="168.4,202.8 227.8,232.5 148.6,272.1 89.2,242.4"/></g><g class="el" data-at="1"><polygon class="sh" points="182.0,243.9 192.4,249.1 182.7,253.9 172.4,248.8"/></g><g class="plug" data-at="1" data-full="1" style="--hx:-15.4px;--hy:7.7px"><g transform="translate(-46.2,152.9)"><polygon class="sh" points="335.2,94.3 348.1,100.8 336.0,106.9 323.1,100.4"/></g></g><g class="el" data-at="1"><g transform="matrix(22.000,11.000,-22.000,11.000,340.0,83.56)"><path class="csh" style="stroke-width:0.36" d="M4.020 11.100 L6.200 11.100 Q6.500 11.100 6.500 10.800 L6.500 9.850"/></g><g transform="matrix(22.000,11.000,-22.000,11.000,340.0,83.56)"><path class="csh" style="stroke-width:0.36" d="M6.500 9.910 L6.500 9.150"/></g></g><g class="el" data-at="2" data-to="2"><polygon class="sh" points="437.9,279.2 449.3,285.0 425.1,297.0 413.7,291.4"/></g><g class="el" data-at="3" data-to="3"><polygon class="sh" points="383.8,252.2 395.2,257.9 371.0,270.0 359.6,264.3"/></g><g class="el" data-at="5"><polygon class="sh" points="313.6,312.8 325.0,318.5 300.8,330.6 289.4,324.9"/></g><g class="el amb" data-at="3"><polygon class="sh" points="429.8,270.1 443.0,276.7 408.6,293.9 395.4,287.3"/></g></g><g class="el" data-at="1"><g class="glass ga"><polygon class="gwb" points="168.4,185.2 62.8,238.0 62.8,179.7 168.4,126.9"/><polygon class="gwb" points="168.4,185.2 243.2,222.6 243.2,164.3 168.4,126.9"/></g></g><g class="el amb" data-at="1"><polygon class="wl" points="89.2,238.0 137.6,262.2 137.6,227.4 89.2,203.2"/><polygon class="wr" points="216.8,222.6 137.6,262.2 137.6,227.4 216.8,187.8"/><polygon class="wt" points="168.4,163.6 216.8,187.8 137.6,227.4 89.2,203.2"/><polygon class="bl" points="85.7,203.2 137.6,229.2 137.6,222.2 85.7,196.2"/><polygon class="br" points="220.3,187.8 137.6,229.2 137.6,222.2 220.3,180.8"/><polygon class="bt" points="168.4,154.8 220.3,180.8 137.6,222.2 85.7,196.2"/><line class="rib" x1="204.7" y1="224.7" x2="204.7" y2="197.9"/><line class="rib" x1="193.7" y1="230.2" x2="193.7" y2="203.4"/><line class="rib" x1="160.7" y1="246.7" x2="160.7" y2="219.9"/><line class="rib" x1="149.7" y1="252.2" x2="149.7" y2="225.3"/><line class="rib" x1="113.4" y1="247.9" x2="113.4" y2="217.5"/><line class="rib heavy" x1="106.4" y1="232.9" x2="106.4" y2="224.6"/><line class="rib heavy" x1="120.4" y1="240.0" x2="120.4" y2="231.6"/><polygon class="wl" points="125.7,188.5 153.0,202.1 153.0,199.1 125.7,185.4"/><polygon class="wr" points="180.3,188.5 153.0,202.1 153.0,199.1 180.3,185.4"/><polygon class="wt" points="153.0,171.8 180.3,185.4 153.0,199.1 125.7,185.4"/><polygon class="die" points="153.0,176.2 171.5,185.4 153.0,194.7 134.5,185.4"/><ellipse class="dotw" cx="153.0" cy="180.7" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="148.3" cy="183.1" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="143.6" cy="185.4" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="157.7" cy="183.1" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="153.0" cy="185.4" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="148.3" cy="187.8" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="162.4" cy="185.4" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="157.7" cy="187.8" rx="1.5" ry="0.8"/><ellipse class="dotw" cx="153.0" cy="190.1" rx="1.5" ry="0.8"/><g class="el" data-at="1"><polygon class="plate" points="185.6,237.1 168.8,245.5 168.8,230.1 185.6,221.7"/><polygon class="socket" points="182.0,235.4 172.4,240.2 172.4,231.8 182.0,227.0"/></g></g><g class="el" data-at="1"><g class="glass"><polygon class="gwb" points="340.0,194.0 252.0,238.0 252.0,179.7 340.0,135.7"/><polygon class="gwb" points="340.0,194.0 428.0,238.0 428.0,179.7 340.0,135.7"/></g></g><polygon class="wl" points="278.4,238.0 340.0,268.8 340.0,240.2 278.4,209.4"/><polygon class="wr" points="401.6,238.0 340.0,268.8 340.0,240.2 401.6,209.4"/><polygon class="wt" points="340.0,178.6 401.6,209.4 340.0,240.2 278.4,209.4"/><polygon class="die" points="340.0,185.2 388.4,209.4 340.0,233.6 291.6,209.4"/><polygon class="socket" points="289.8,238.9 297.8,242.8 297.8,234.9 289.8,231.0"/><circle id="ledA2" class="led" cx="293.8" cy="226.8" r="2.3"/><polygon class="socket" points="390.2,238.9 382.2,242.8 382.2,234.9 390.2,231.0"/><circle id="ledB2" class="led" cx="386.2" cy="226.8" r="2.3"/><polygon class="socket" points="320.6,254.3 328.6,258.2 328.6,250.3 320.6,246.4"/><circle class="led" cx="324.6" cy="242.2" r="2.3"/><polygon class="socket" points="359.4,254.3 351.4,258.2 351.4,250.3 359.4,246.4"/><circle class="led" cx="355.4" cy="242.2" r="2.3"/><g class="el" data-at="1"><g class="glass ga"><polyline class="gring" points="195.1,233.2 196.1,234.0 196.8,235.3 197.0,236.9 196.8,238.7 196.1,240.6 195.1,242.5 193.7,244.3 192.1,245.7 190.4,246.8 188.7,247.4 187.1,247.6 185.7,247.2"/></g><g class="glass "><polyline class="gring" points="275.9,236.5 274.9,237.3 274.2,238.6 274.0,240.2 274.2,242.0 274.9,243.9 275.9,245.8 277.3,247.6 278.9,249.0 280.6,250.1 282.3,250.7 283.9,250.9 285.3,250.5"/></g></g><g class="el" data-at="1"><polygon class="gl" points="172.4,240.2 179.4,243.7 179.4,235.4 172.4,231.8"/><polygon class="gr" points="189.1,238.9 179.4,243.7 179.4,235.4 189.1,230.5"/><polygon class="gt" points="182.0,227.0 189.1,230.5 179.4,235.4 172.4,231.8"/><polygon class="ring" points="181.5,238.5 181.6,237.7 181.9,236.9 182.3,236.1 182.9,235.4 183.5,234.8 184.2,234.4 185.0,234.1 185.6,234.1 186.2,234.2 186.6,234.6 186.9,235.1 187.0,235.7 186.9,236.5 186.6,237.3 186.2,238.1 185.6,238.8 185.0,239.4 184.2,239.9 183.5,240.1 182.9,240.2 182.3,240.0 181.9,239.7 181.6,239.2"/></g><g class="el" data-at="3" data-to="3"><polygon class="ol" points="359.6,259.9 366.6,263.4 366.6,252.4 359.6,248.9"/><polygon class="or" points="390.8,251.3 366.6,263.4 366.6,252.4 390.8,240.3"/><polygon class="ot" points="383.8,236.8 390.8,240.3 366.6,252.4 359.6,248.9"/><polygon class="stripe" points="381.1,238.5 387.4,241.6 382.6,244.0 376.3,240.9"/><polygon class="stripe" points="367.8,245.1 374.1,248.3 369.3,250.7 363.0,247.6"/></g><g class="el" data-at="1"><g class="glass ga fill-only"><polygon class="gwf" points="243.2,222.6 137.6,275.4 137.6,217.1 243.2,164.3"/><polygon class="gwf" points="62.8,238.0 137.6,275.4 137.6,217.1 62.8,179.7"/><polygon class="gtp" points="168.4,126.9 243.2,164.3 137.6,217.1 62.8,179.7"/></g></g><g class="el" data-at="1"><g class="glass fill-only"><polygon class="gwf" points="428.0,238.0 340.0,282.0 340.0,223.7 428.0,179.7"/><polygon class="gwf" points="252.0,238.0 340.0,282.0 340.0,223.7 252.0,179.7"/><polygon class="gtp" points="340.0,135.7 428.0,179.7 340.0,223.7 252.0,179.7"/></g></g><g mask="url(#gm-pub)"><g class="el" data-at="1"><g class="glass ga ge-only"><polygon class="gwf" points="243.2,222.6 137.6,275.4 137.6,217.1 243.2,164.3"/><polygon class="gwf" points="62.8,238.0 137.6,275.4 137.6,217.1 62.8,179.7"/><polygon class="gtp" points="168.4,126.9 243.2,164.3 137.6,217.1 62.8,179.7"/></g></g><g class="el" data-at="1"><g class="glass ge-only"><polygon class="gwf" points="428.0,238.0 340.0,282.0 340.0,223.7 428.0,179.7"/><polygon class="gwf" points="252.0,238.0 340.0,282.0 340.0,223.7 252.0,179.7"/><polygon class="gtp" points="340.0,135.7 428.0,179.7 340.0,223.7 252.0,179.7"/></g></g></g><g class="plug" data-at="1" data-full="1" style="--hx:-15.4px;--hy:7.7px"><g transform="translate(-46.2,152.9)"><polygon class="gl" points="323.1,91.8 332.7,96.7 332.7,88.3 323.1,83.4"/><polygon class="gr" points="344.8,90.6 332.7,96.7 332.7,88.3 344.8,82.2"/><polygon class="gt" points="335.2,77.4 344.8,82.2 332.7,88.3 323.1,83.4"/><polygon class="ring" points="330.6,91.4 330.6,90.7 330.3,89.9 329.8,89.1 329.3,88.4 328.6,87.7 327.9,87.3 327.2,87.0 326.5,87.0 326.0,87.1 325.5,87.5 325.2,88.0 325.1,88.7 325.2,89.4 325.5,90.2 326.0,91.0 326.5,91.7 327.2,92.4 327.9,92.8 328.6,93.1 329.3,93.1 329.8,93.0 330.3,92.6 330.6,92.1"/></g></g><path class="po dp po" data-at="1" d="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L266.3 250.6" pathLength="1"/><path class="po dp po leg" data-at="1" d="M265.0 251.3 L281.7 242.9" pathLength="1"/><path class="pi dp pi" data-at="1" d="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L266.3 250.6" pathLength="1"/><path class="pi dp pi leg" data-at="1" d="M265.0 251.3 L281.7 242.9" pathLength="1"/><path class="ph dp ph" data-at="1" d="M184.2 237.1 L232.5 261.3 Q238.8 264.4 245.1 261.3 L266.3 250.6" pathLength="1" transform="translate(-.7,-.9)"/><path class="ph dp ph leg" data-at="1" d="M265.0 251.3 L281.7 242.9" pathLength="1" transform="translate(-.7,-.9)"/><g class="el" data-at="1"><g class="glass ga"><polyline class="gring" points="185.7,247.2 184.7,246.4 184.0,245.1 183.8,243.5 184.0,241.7 184.7,239.8 185.7,237.9 187.1,236.1 188.7,234.7 190.4,233.6 192.1,233.0 193.7,232.8 195.1,233.2"/></g><g class="glass "><polyline class="gring" points="285.3,250.5 286.3,249.7 287.0,248.4 287.2,246.8 287.0,245.0 286.3,243.1 285.3,241.2 283.9,239.4 282.3,238.0 280.6,236.9 278.9,236.3 277.3,236.1 275.9,236.5"/></g></g><mask id="rm2" maskUnits="userSpaceOnUse" x="0" y="0" width="680" height="480"><path class="dp mw" data-at="2" d="M370.8 252.1 L494.0 313.7 L494.0 320.7" pathLength="1"/></mask><g mask="url(#rm2)"><polygon class="rb" points="500.6,310.4 487.4,317.0 487.4,324.0 500.6,317.4"/></g><g class="el" data-at="2" data-to="2"><polygon class="ol" points="413.7,286.9 420.7,290.5 420.7,279.5 413.7,275.9"/><polygon class="or" points="444.9,278.4 420.7,290.5 420.7,279.5 444.9,267.4"/><polygon class="ot" points="437.9,263.9 444.9,267.4 420.7,279.5 413.7,275.9"/><polygon class="stripe" points="435.2,265.5 441.5,268.7 436.7,271.1 430.4,268.0"/><polygon class="stripe" points="421.9,272.2 428.2,275.3 423.4,277.8 417.1,274.6"/></g><g class="el amb" data-at="3"><polygon class="sh" points="429.8,270.1 443.0,276.7 408.6,293.9 395.4,287.3"/><polygon class="bl" points="423.6,268.8 430.2,272.1 430.2,246.8 423.6,243.5"/><polygon class="br" points="436.4,269.0 430.2,272.1 430.2,246.8 436.4,243.7"/><polygon class="bt" points="429.8,240.4 436.4,243.7 430.2,246.8 423.6,243.5"/><polygon class="bl" points="395.4,282.9 402.0,286.2 402.0,260.9 395.4,257.6"/><polygon class="br" points="408.2,283.1 402.0,286.2 402.0,260.9 408.2,257.8"/><polygon class="bt" points="401.6,254.5 408.2,257.8 402.0,260.9 395.4,257.6"/><polygon class="bl" points="394.6,257.1 402.9,261.3 402.9,255.6 394.6,251.4"/><polygon class="br" points="437.2,244.2 402.9,261.3 402.9,255.6 437.2,238.4"/><polygon class="bt" points="428.9,234.3 437.2,238.4 402.9,255.6 394.6,251.4"/></g><g class="el" data-at="5"><polygon class="sh" points="331.2,330.4 370.8,350.2 364.2,353.5 324.6,333.7"/><polygon class="wl" points="324.6,329.3 351.0,342.5 351.0,320.5 324.6,307.3"/><polygon class="wr" points="357.6,339.2 351.0,342.5 351.0,320.5 357.6,317.2"/><polygon class="wt" points="331.2,304.0 357.6,317.2 351.0,320.5 324.6,307.3"/><polygon class="die" points="327.2,316.5 348.4,327.1 348.4,321.4 327.2,310.8"/><line class="rib" x1="329.0" y1="324.0" x2="346.6" y2="332.8"/><line class="rib" x1="329.0" y1="328.9" x2="335.6" y2="332.2"/></g><g class="el" data-at="5"><polygon class="ol" points="289.4,320.5 296.4,324.0 296.4,313.0 289.4,309.5"/><polygon class="or" points="320.6,311.9 296.4,324.0 296.4,313.0 320.6,300.9"/><polygon class="ot" points="313.6,297.4 320.6,300.9 296.4,313.0 289.4,309.5"/><polygon class="stripe" points="310.9,299.1 317.2,302.2 312.4,304.7 306.1,301.5"/><polygon class="stripe" points="297.6,305.7 303.9,308.9 299.1,311.3 292.8,308.2"/></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="socker0  10.0.0.1"><circle class="hit" cx="340.0" cy="178.6" r="14"/><circle class="pinring" cx="340.0" cy="178.6" r="9"/><circle class="pindot" cx="340.0" cy="178.6" r="4.4"/><g class="pillp"><line class="lead" x1="340.0" y1="154.6" x2="340.0" y2="178.6"/><g class="pilb"><rect class="tagsh" x="264.0" y="131.6" width="156" height="26" rx="13"/><rect class="tag" x="262.0" y="128.6" width="156" height="26" rx="13"/><text class="lab" x="340.0" y="142.1" text-anchor="middle" dominant-baseline="central">socker0  10.0.0.1</text></g></g></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="10.0.0.2"><circle class="hit" cx="168.4" cy="154.8" r="14"/><circle class="pinring" cx="168.4" cy="154.8" r="9"/><circle class="pindot" cx="168.4" cy="154.8" r="4.4"/><g class="pillp"><line class="lead" x1="168.4" y1="130.8" x2="168.4" y2="154.8"/><g class="pilb"><rect class="tagsh" x="120.4" y="107.8" width="100" height="26" rx="13"/><rect class="tag" x="118.4" y="104.8" width="100" height="26" rx="13"/><text class="lab" x="168.4" y="118.3" text-anchor="middle" dominant-baseline="central">10.0.0.2</text></g></g></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="network A"><circle class="hit" cx="113.4" cy="154.4" r="14"/><circle class="pinring" cx="113.4" cy="154.4" r="9"/><circle class="pindot" cx="113.4" cy="154.4" r="4.4"/><g class="pillp"><line class="lead" x1="78.5" y1="84.7" x2="113.4" y2="154.4"/><g class="pilb"><rect class="tagsh" x="30.5" y="74.7" width="100" height="26" rx="13"/><rect class="tag" x="28.5" y="71.7" width="100" height="26" rx="13"/><text class="lab" x="78.5" y="85.2" text-anchor="middle" dominant-baseline="central">network A</text></g></g></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="host network"><circle class="hit" cx="263.0" cy="174.2" r="14"/><circle class="pinring" cx="263.0" cy="174.2" r="9"/><circle class="pindot" cx="263.0" cy="174.2" r="4.4"/><g class="pillp"><line class="lead" x1="219.2" y1="86.6" x2="263.0" y2="174.2"/><g class="pilb"><rect class="tagsh" x="161.2" y="76.6" width="120" height="26" rx="13"/><rect class="tag" x="159.2" y="73.6" width="120" height="26" rx="13"/><text class="lab" x="219.2" y="87.1" text-anchor="middle" dominant-baseline="central">host network</text></g></g></g><g class="el packetwrap" data-at="2" data-to="2"><g class="pk" data-k="C"><g class="pkv"><circle class="pkh" r="12"/><circle class="pkc" r="8"/><circle r="4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4.7,0 H4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M0,-4.7 C-3,-2.3 -3,2.3 0,4.7 C3,2.3 3,-2.3 0,-4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><animateMotion dur="4.5s" begin="0s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear" path="M551.2 355.3 L531.1 345.2 Q524.8 342.1 518.5 338.9 L512.2 335.7 Q506.1 332.7 500.1 329.7 L499.8 329.6 Q494.0 326.7 494.0 320.2 L494.0 320.2 Q494.0 313.7 488.2 310.8 L433.9 283.6"/><animate attributeName="opacity" values="0.00;1.00;1.00;0.00;0.00" keyTimes="0.0000;0.0600;0.8600;0.9600;1.0000" dur="4.5s" begin="0s" repeatCount="indefinite"/></g></g><g class="el packetwrap" data-at="3" data-to="3"><g class="pk" data-k="C"><g class="pkv"><circle class="pkh" r="12"/><circle class="pkc" r="8"/><circle r="4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4.7,0 H4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M0,-4.7 C-3,-2.3 -3,2.3 0,4.7 C3,2.3 3,-2.3 0,-4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><animateMotion dur="6.4s" begin="0s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear" path="M551.2 355.3 L531.1 345.2 Q524.8 342.1 518.5 338.9 L512.2 335.7 Q506.1 332.7 500.1 329.7 L499.8 329.6 Q494.0 326.7 494.0 320.2 L494.0 320.2 Q494.0 313.7 488.2 310.8 L380.9 257.1"/><animate attributeName="opacity" values="0.00;1.00;1.00;0.00;0.00" keyTimes="0.0000;0.0600;0.8600;0.9600;1.0000" dur="6.4s" begin="0s" repeatCount="indefinite"/></g></g><g class="el packetwrap" data-at="4" data-to="4" data-ov="1"><g class="pk" data-k="C"><g class="pkv"><circle class="pkh" r="12"/><circle class="pkc" r="8"/><circle r="4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4.7,0 H4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M0,-4.7 C-3,-2.3 -3,2.3 0,4.7 C3,2.3 3,-2.3 0,-4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><animateMotion dur="26.9s" begin="0s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear" path="M551.2 355.3 L531.1 345.2 Q524.8 342.1 518.5 338.9 L512.2 335.7 Q506.1 332.7 500.1 329.7 L499.8 329.6 Q494.0 326.7 494.0 320.2 L494.0 320.2 Q494.0 313.7 488.2 310.8 L371.6 252.5 Q370.8 252.1 370.2 251.4 L370.2 251.4 Q369.7 250.7 369.7 249.7 L369.7 247.3 Q369.7 244.0 366.7 242.6 L330.9 224.6 Q324.6 221.5 318.3 224.6 L295.4 236.1 Q294.9 236.3 294.4 236.6 L294.4 236.6 Q293.8 236.9 293.2 237.2 L287.8 239.9 Q281.7 242.9 275.6 246.0 L272.6 247.5 Q266.3 250.6 260.0 253.8 L245.1 261.3 Q238.8 264.4 232.5 261.3 L184.2 237.1"/><animate attributeName="opacity" values="1.00;1.00;0.30;0.30;1.00;1.00;0.30;0.30;1.00;1.00" keyTimes="0.0000;0.2374;0.2614;0.3457;0.3697;0.6303;0.6543;0.7386;0.7626;1.0000" dur="26.9s" begin="0s" repeatCount="indefinite"/></g></g><g class="el packetwrap" data-at="5"><g class="pk" data-k="B"><g class="pkv"><circle class="pkh" r="12"/><circle class="pkc" r="8"/><path d="M-4,-2.1 H4 M2,-4.1 L4,-2.1 L2,-0.1 M4,2.1 H-4 M-2,0.1 L-4,2.1 L-2,4.1" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><animateMotion dur="24.6s" begin="0s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear" path="M344.4 331.3 L430.5 288.2 Q436.8 285.1 430.5 281.9 L371.6 252.5 Q370.8 252.1 370.2 251.4 L370.2 251.4 Q369.7 250.7 369.7 249.7 L369.7 247.3 Q369.7 244.0 366.7 242.6 L330.9 224.6 Q324.6 221.5 318.3 224.6 L295.4 236.1 Q294.9 236.3 294.4 236.6 L294.4 236.6 Q293.8 236.9 293.2 237.2 L287.8 239.9 Q281.7 242.9 275.6 246.0 L272.6 247.5 Q266.3 250.6 260.0 253.8 L245.1 261.3 Q238.8 264.4 232.5 261.3 L184.2 237.1"/><animate attributeName="opacity" values="1.00;1.00;0.30;0.30;1.00;1.00;0.30;0.30;1.00;1.00" keyTimes="0.0000;0.2134;0.2374;0.3321;0.3561;0.6439;0.6679;0.7626;0.7866;1.0000" dur="24.6s" begin="0s" repeatCount="indefinite"/></g><g class="pk" data-k="C"><g class="pkv"><circle class="pkh" r="12"/><circle class="pkc" r="8"/><circle r="4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4.7,0 H4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M0,-4.7 C-3,-2.3 -3,2.3 0,4.7 C3,2.3 3,-2.3 0,-4.7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><animateMotion dur="0.72s" begin="0.8s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear" path="M326.8 325.8 L309.6 317.2"/><animate attributeName="opacity" values="0.00;1.00;1.00;0.00;0.00" keyTimes="0.0000;0.0600;0.8600;0.9600;1.0000" dur="0.72s" begin="0.8s" repeatCount="indefinite"/></g></g><ellipse class="sh" cx="575.2" cy="388.0" rx="34.2" ry="6.6"/><path class="cloud" d="M534.9 374.7 a13 13 0 0 1 2 -24 a18 18 0 0 1 33 -7 a14 14 0 0 1 24 11 a12 12 0 0 1 -2 20 Z"/><path class="cloud-b" d="M574.8 380.4 a8 8 0 0 1 1 -15 a11 11 0 0 1 20 -3 a8.5 8.5 0 0 1 8 18 Z"/><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="Host: your machine"><circle class="hit" cx="186.0" cy="326.0" r="14"/><circle class="pinring" cx="186.0" cy="326.0" r="9"/><circle class="pindot" cx="186.0" cy="326.0" r="4.4"/><g class="pillp"><line class="lead" x1="158.3" y1="381.4" x2="186.0" y2="326.0"/><g class="pilb"><rect class="tagsh" x="78.8" y="371.4" width="163" height="26" rx="13"/><rect class="tag" x="76.8" y="368.4" width="163" height="26" rx="13"/><text class="lab" x="158.3" y="381.9" text-anchor="middle" dominant-baseline="central">Host: your machine</text></g></g></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="eth0"><circle class="hit" cx="501.3" cy="339.3" r="14"/><circle class="pinring" cx="501.3" cy="339.3" r="9"/><circle class="pindot" cx="501.3" cy="339.3" r="4.4"/><g class="pillp"><line class="lead" x1="501.3" y1="383.3" x2="501.3" y2="339.3"/><g class="pilb"><rect class="tagsh" x="472.3" y="373.3" width="62" height="26" rx="13"/><rect class="tag" x="470.3" y="370.3" width="62" height="26" rx="13"/><text class="lab" x="501.3" y="383.8" text-anchor="middle" dominant-baseline="central">eth0</text></g></g></g><g class="el lg" data-at="1" data-now="1" tabindex="-1" role="button" aria-expanded="false" aria-label="the network"><circle class="hit" cx="560.2" cy="360.3" r="14"/><circle class="pinring" cx="560.2" cy="360.3" r="9"/><circle class="pindot" cx="560.2" cy="360.3" r="4.4"/><g class="pillp"><line class="lead" x1="560.2" y1="360.3" x2="560.2" y2="405.3"/><g class="pilb"><rect class="tagsh" x="514.7" y="408.3" width="113" height="26" rx="13"/><rect class="tag" x="512.7" y="405.3" width="113" height="26" rx="13"/><text class="lab" x="569.2" y="418.8" text-anchor="middle" dominant-baseline="central">the network</text></g></g></g><g class="el tl" data-at="1" data-to="1"><line class="lead" x1="175.5" y1="301.7" x2="144.2" y2="239.1"/><circle class="dot" cx="144.2" cy="239.1" r="3.2"/><g class="pilb"><rect class="tagsh" x="82.5" y="291.7" width="190" height="26" rx="13"/><rect class="tag" x="80.5" y="288.7" width="190" height="26" rx="13"/><text class="lab" x="175.5" y="302.2" text-anchor="middle" dominant-baseline="central">listens on :80</text></g></g><g class="el tl" data-at="2" data-to="2"><line class="lead" x1="429.3" y1="323.6" x2="429.3" y2="271.6"/><circle class="dot" cx="429.3" cy="271.6" r="3.2"/><g class="pilb"><rect class="tagsh" x="331.8" y="313.6" width="199" height="26" rx="13"/><rect class="tag" x="329.8" y="310.6" width="199" height="26" rx="13"/><text class="lab" x="429.3" y="324.1" text-anchor="middle" dominant-baseline="central">nothing listens on 8080</text></g></g><g class="el lg" data-at="3" data-now="3" tabindex="-1" role="button" aria-expanded="false" aria-label="table socker_pf_10_0_0_2"><circle class="hit" cx="415.9" cy="244.9" r="14"/><circle class="pinring" cx="415.9" cy="244.9" r="9"/><circle class="pindot" cx="415.9" cy="244.9" r="4.4"/><g class="pillp"><line class="lead" x1="453.4" y1="169.8" x2="415.9" y2="244.9"/><g class="pilb"><rect class="tagsh" x="351.9" y="159.8" width="207" height="26" rx="13"/><rect class="tag" x="349.9" y="156.8" width="207" height="26" rx="13"/><text class="lab" x="453.4" y="170.3" text-anchor="middle" dominant-baseline="central">table socker_pf_10_0_0_2</text></g></g></g><g class="el tl" data-at="3" data-to="3"><line class="lead" x1="375.2" y1="296.6" x2="375.2" y2="244.6"/><circle class="dot" cx="375.2" cy="244.6" r="3.2"/><g class="pilb"><rect class="tagsh" x="302.2" y="286.6" width="150" height="26" rx="13"/><rect class="tag" x="300.2" y="283.6" width="150" height="26" rx="13"/><text class="lab" x="375.2" y="297.1" text-anchor="middle" dominant-baseline="central">FORWARD drops it</text></g></g><g class="el tl" data-at="4" data-to="4"><line class="lead" x1="175.5" y1="301.7" x2="144.2" y2="239.1"/><circle class="dot" cx="144.2" cy="239.1" r="3.2"/><g class="pilb"><rect class="tagsh" x="62.5" y="291.7" width="230" height="26" rx="13"/><rect class="tag" x="60.5" y="288.7" width="230" height="26" rx="13"/><text class="lab" x="175.5" y="302.2" text-anchor="middle" dominant-baseline="central">sees the caller: 192.0.2.2</text></g></g><g class="el lg" data-at="5" data-now="5" tabindex="-1" role="button" aria-expanded="false" aria-label="program on the host"><circle class="hit" cx="344.4" cy="310.6" r="14"/><circle class="pinring" cx="344.4" cy="310.6" r="9"/><circle class="pindot" cx="344.4" cy="310.6" r="4.4"/><g class="pillp"><line class="lead" x1="313.1" y1="248.0" x2="344.4" y2="310.6"/><g class="pilb"><rect class="tagsh" x="220.1" y="238.0" width="190" height="26" rx="13"/><rect class="tag" x="218.1" y="235.0" width="190" height="26" rx="13"/><text class="lab" x="313.1" y="248.5" text-anchor="middle" dominant-baseline="central">program on the host</text></g></g></g><g class="el lg" data-at="5" data-now="5" tabindex="-1" role="button" aria-expanded="false" aria-label="127.0.0.1: refused"><circle class="hit" cx="305.0" cy="305.2" r="14"/><circle class="pinring" cx="305.0" cy="305.2" r="9"/><circle class="pindot" cx="305.0" cy="305.2" r="4.4"/><g class="pillp"><line class="lead" x1="285.3" y1="344.5" x2="305.0" y2="305.2"/><g class="pilb"><rect class="tagsh" x="205.8" y="334.5" width="163" height="26" rx="13"/><rect class="tag" x="203.8" y="331.5" width="163" height="26" rx="13"/><text class="lab" x="285.3" y="345.0" text-anchor="middle" dominant-baseline="central">127.0.0.1: refused</text></g></g></g></g></svg></div>
+<ul class="legend" id="legend" aria-label="Networks"></ul>
+<ul class="plegend" id="plegend" aria-label="Kinds of packet. Select one to highlight it."></ul>
+<div class="nav">
+<button class="btn" id="prev" type="button" aria-label="Previous step"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+<div class="track" id="track"><i class="rail"></i><i class="fill"></i><i class="timer" id="timer"></i><ol id="steps" aria-label="Steps"></ol></div>
+<button class="btn" id="next" type="button" aria-label="Next step"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+<button class="btn pp" id="pp" type="button" aria-label="Play autoplay"></button>
+</div>
+<div class="cap"><div class="cap-top"><code id="cm"></code><span class="cap-n" id="cn"></span></div><h2 id="ct"></h2><p id="cd"></p></div>
+<div class="sr-only" id="live" aria-live="polite"></div>
+</section>
+<p class="note">The addresses are examples: <code>192.0.2.2</code> is an address reserved for examples, and stands for any machine outside the host. The interface name <code>eth0</code> is from a WSL2 Ubuntu host.</p>
+</main>
+<script>var IC_PAUSE='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5" width="3.6" height="14" rx="1"/><rect x="13.4" y="5" width="3.6" height="14" rx="1"/></svg>',IC_PLAY='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5l11 6.5-11 6.5z"/></svg>';
+
+var modes={
+ out:{steps:[
+  {n:'Container',t:'A container on the bridge',d:'In lesson 8, <code>network_connect</code> gave the container a network of its own and the address <code>10.0.0.2</code>. It can reach the bridge <code>socker0</code> and other containers. Nothing leaves the host yet.'},
+  {n:'Forwarding',t:'Without forwarding, the packet stops',d:'A packet for the outside reaches the host, but it is not addressed to the host. The kernel passes it on only when <code>net.ipv4.ip_forward</code> is <code>1</code>. Here it is <code>0</code>, so the packet stops at the bridge.'},
+  {n:'Firewall',t:'Forwarding is on, the firewall drops it',d:'<code>network_ensure_forwarding</code> switches forwarding on with <code>echo 1 > /proc/sys/net/ipv4/ip_forward</code>. The packet now leaves the bridge, but the <code>FORWARD</code> chain has the policy <code>DROP</code> (Docker sets it on this machine), and the packet is dropped.'},
+  {n:'Accepts',t:'Accept rules let it out, nobody answers',d:'<code>network_accept</code> runs <code>iptables -I FORWARD 1 -i socker0 ! -o socker0 -j ACCEPT</code>, which lets packets out of the bridge, and a rule with <code>--ctstate RELATED,ESTABLISHED</code> lets the replies in. The packet reaches the outside, but its sender is <code>10.0.0.2</code> and the outside has no route to that address. Measured: <code>Network is unreachable</code>.'},
+  {n:'Masquerade',t:'Masquerade swaps the sender',d:'<code>network_ensure_masquerade</code> runs <code>nft add rule ip socker postrouting ip saddr 10.0.0.0/24 oifname != "socker0" masquerade</code>, which gives the packet the address of the host on the way out. conntrack remembers the swap and undoes it for the reply. Measured: the server saw <code>192.0.2.1</code>, the address of the host.'},
+  {n:'Names',t:'The container can ask a name server',d:'<code>container_write_resolv</code>, called by <code>_init</code>, writes <code>/etc/resolv.conf</code> from the host\'s file, without loopback servers such as <code>127.0.0.53</code>, because the container\'s own loopback is not the host\'s (measured: <code>Connection refused</code>). A question to a server such as <code>1.1.1.1</code> then goes out through the same masquerade, and the answer comes back.'},
+  {n:'Overview',t:'Everything together',d:'A container on the bridge sends packets out through the switch and the host, which lets them pass and swaps the sender, and it has a name server to ask. Hover or tap a dot to see what it names.'}]},
+ pub:{steps:[
+  {n:'Container',t:'A server in the container',d:'The container <code>10.0.0.2</code> listens on port <code>80</code>. Nobody outside can reach that port yet: the outside knows only the address of the host, and the way in is built in the steps that follow.'},
+  {n:'Refused',t:'Nothing listens on port 8080 of the host',d:'A client outside connects to port <code>8080</code> of the host. The host has no service there, so the connection is refused. Measured: <code>Connection refused</code>.'},
+  {n:'Rewrite',t:'A rule rewrites the destination, the firewall drops it',d:'For <code>run -p 8080:80</code>, <code>network_publish_ports</code> makes a table <code>socker_pf_10_0_0_2</code> with the rule <code>tcp dport 8080 dnat to 10.0.0.2:80</code>. The packet now goes toward the container, but it starts a new connection from outside, and the <code>FORWARD</code> policy drops it. Measured: <code>download timed out</code>.'},
+  {n:'Accept',t:'One more accept lets the new connection in',d:'<code>network_accept</code> runs <code>iptables -I FORWARD 1 -o socker0 -m conntrack --ctstate DNAT -j ACCEPT</code>, which accepts connections whose destination was rewritten to the container network. The page of the server comes back, and the container saw the caller\'s own address, <code>192.0.2.2</code>, not the address of the host.'},
+  {n:'From the host',t:'The host reaches it too, but not through 127.0.0.1',d:'A program on the host that connects to an address of the host, such as <code>10.0.0.1:8080</code>, is rewritten by a second chain, <code>output</code>, because <code>prerouting</code> is not used for packets the host makes. <code>127.0.0.1:8080</code> is left alone and refused, so the loopback of the host stays private.'},
+  {n:'Overview',t:'Everything together',d:'A port of the host leads to a port of the container. The rewrite sits in a table of its own, which goes away with the container. Hover or tap a dot to see what it names.'}]}
+};
+
+var order=['out','pub'];
+var ICONS={"out": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"6\" width=\"10\" height=\"12\" rx=\"2\"/><path d=\"M13 12h8m-3-3l3 3-3 3\"/></svg>", "pub": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"11\" y=\"6\" width=\"10\" height=\"12\" rx=\"2\"/><path d=\"M11 12H3m3-3l-3 3 3 3\"/></svg>"};
+var PKI={"A": "<svg viewBox=\"-14 -14 28 28\" aria-hidden=\"true\"><circle r=\"12\" fill=\"#0fa58f\" opacity=\".3\"/><circle r=\"8\" fill=\"#0fa58f\" stroke=\"#fff\" stroke-width=\"2.2\"/><path d=\"M3.3,-1.4 A3.5 3.5 0 1 0 2.2 2.6\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M1.4,-4.6 L5.4,-1.6 L1.2,0.2 Z\" fill=\"#fff\" stroke=\"none\"/></svg>", "B": "<svg viewBox=\"-14 -14 28 28\" aria-hidden=\"true\"><circle r=\"12\" fill=\"#d6307a\" opacity=\".3\"/><circle r=\"8\" fill=\"#d6307a\" stroke=\"#fff\" stroke-width=\"2.2\"/><path d=\"M-4,-2.1 H4 M2,-4.1 L4,-2.1 L2,-0.1 M4,2.1 H-4 M-2,0.1 L-4,2.1 L-2,4.1\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "C": "<svg viewBox=\"-14 -14 28 28\" aria-hidden=\"true\"><circle r=\"12\" fill=\"#2f5fe3\" opacity=\".3\"/><circle r=\"8\" fill=\"#2f5fe3\" stroke=\"#fff\" stroke-width=\"2.2\"/><circle r=\"4.7\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M-4.7,0 H4.7\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0,-4.7 C-3,-2.3 -3,2.3 0,4.7 C3,2.3 3,-2.3 0,-4.7\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"};
+var mode='out',step=1,playing=false,seatTimer=null,timerAnim=null;      // stopped until the viewer presses play
+var $=function(id){return document.getElementById(id);};
+var stage=$('stage'),tabs=$('tabs'),panel=$('panel'),track=$('track'),list=$('steps'),timerEl=$('timer');
+var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+var qs=new URLSearchParams(location.search);
+function words(s){return (s.t+' '+s.d.replace(/<[^>]+>/g,' ')).trim().split(/\s+/).length;}
+function stepMs(){return Math.max(5000,2500+words(modes[mode].steps[step-1])*300);}
+var live=$('live'),held=false;
+function sceneOf(m){return stage.querySelector('[data-scene="'+m+'"]');}
+function showScene(m){var r=sceneOf(m);clearTimeout(r._h);r.style.display='';void r.getBoundingClientRect();r.classList.add('act');}
+function hideScene(m){var r=sceneOf(m);r.classList.remove('act');clearTimeout(r._h);r._h=setTimeout(function(){if(!r.classList.contains('act')){r.style.display='none';}},400);}
+var LEG={out:[['host network','#dbe4f9','#4a63c4','solid',1],['network A','#fbe6bb','#a8700a','solid',1]],
+ pub:[['host network','#dbe4f9','#4a63c4','solid',1],['network A','#fbe6bb','#a8700a','solid',1]]};
+function buildLegend(){
+  var ul=$('legend');ul.innerHTML='';
+  LEG[mode].forEach(function(x){var li=document.createElement('li');li.setAttribute('data-from',x[4]);
+    li.innerHTML='<i style="background:'+x[1]+';border-color:'+x[2]+';border-style:'+x[3]+'"></i>'+x[0];ul.appendChild(li);});
+}
+var PLEG={out:[['C',2,99]],pub:[['C',2,99],['B',5,99]]};
+var PKW={A:'stays in its network',B:'crosses to another network',C:'crosses the edge of the host'};
+var TABLABEL={out:'way out',pub:'way in, -p'};
+var CAPCODE={out:'--net bridge, way out',pub:'--net bridge -p 8080:80'};
+function buildPlegend(){
+  var ul=$('plegend');ul.innerHTML='';stage.removeAttribute('data-pf');
+  PLEG[mode].slice().sort(function(a,b){return a[0]<b[0]?-1:1;}).forEach(function(x){var li=document.createElement('li');li.setAttribute('data-from',x[1]);li.setAttribute('data-to',x[2]);
+    var b=document.createElement('button');b.type='button';b.className='pchip';b.setAttribute('data-k',x[0]);b.setAttribute('aria-pressed','false');
+    b.innerHTML=PKI[x[0]]+'<span>'+PKW[x[0]]+'</span>';
+    b.onclick=function(){var was=stage.getAttribute('data-pf')===x[0];stage.removeAttribute('data-pf');
+      ul.querySelectorAll('.pchip').forEach(function(c){c.setAttribute('aria-pressed','false');});
+      if(!was){stage.setAttribute('data-pf',x[0]);b.setAttribute('aria-pressed','true');}};
+    li.appendChild(b);ul.appendChild(li);});
+}
+function plegendSync(n){
+  $('plegend').querySelectorAll('li').forEach(function(li){var vis=n>=+li.dataset.from&&n<=+li.dataset.to;li.classList.toggle('on',vis);
+    var b=li.firstChild;if(!vis&&stage.getAttribute('data-pf')===b.getAttribute('data-k')){stage.removeAttribute('data-pf');b.setAttribute('aria-pressed','false');}});
+}
+function pinsSync(){
+  stage.querySelectorAll('.lg').forEach(function(g){
+    var sc=g.closest('[data-scene]'),vis=sc.classList.contains('act')&&g.classList.contains('on');
+    g.tabIndex=vis?0:-1;g.setAttribute('aria-hidden',vis?'false':'true');
+    if(!vis){g.classList.remove('open');g.setAttribute('aria-expanded','false');}
+  });
+}
+function fitLabels(){
+  var s=stage.getBoundingClientRect().width/stage.viewBox.baseVal.width||1;
+  var k=Math.min(1.85,Math.max(1,11.5/(12*s)));
+  stage.style.setProperty('--pk',k.toFixed(3));
+  var r=Math.max(14,12.5/s).toFixed(1);
+  stage.querySelectorAll('.hit').forEach(function(c){c.setAttribute('r',r);});
+  placePills();
+}
+function placePills(){
+  var all=[].slice.call(stage.querySelectorAll('.pilb'));
+  all.forEach(function(g){g.style.removeProperty('--tx');g.style.removeProperty('--ty');});
+  if(parseFloat(stage.style.getPropertyValue('--pk')||1)<1.05){return;}
+  var sr=stage.getBoundingClientRect(),s=sr.width/stage.viewBox.baseVal.width||1;
+  var items=all.filter(function(g){var e=g.closest('.el');return e&&e.classList.contains('on')&&e.closest('[data-scene]').classList.contains('act')&&(!e.classList.contains('lg')||e.classList.contains('now')||e.classList.contains('open'));})
+    .map(function(g){var r=g.getBoundingClientRect();return {g:g,l:r.left,t:r.top,w:r.width,h:r.height,dx:0,dy:0};});
+  function clamp(it){var l=it.l+it.dx,t=it.t+it.dy;if(l<sr.left)it.dx+=sr.left-l;else if(l+it.w>sr.right)it.dx-=l+it.w-sr.right;if(t<sr.top)it.dy+=sr.top-t;else if(t+it.h>sr.bottom)it.dy-=t+it.h-sr.bottom;}
+  items.forEach(clamp);
+  for(var pass=0;pass<8;pass++){var moved=false;
+    for(var i=0;i<items.length;i++)for(var j=i+1;j<items.length;j++){var a=items[i],b=items[j];
+      var ox=Math.min(a.l+a.dx+a.w,b.l+b.dx+b.w)-Math.max(a.l+a.dx,b.l+b.dx),oy=Math.min(a.t+a.dy+a.h,b.t+b.dy+b.h)-Math.max(a.t+a.dy,b.t+b.dy);
+      if(ox>1&&oy>1){var up=(b.t+b.dy)<(a.t+a.dy);var push=oy+3;if(up){a.dy+=push/2;b.dy-=push/2;}else{b.dy+=push/2;a.dy-=push/2;}clamp(a);clamp(b);moved=true;}}
+    if(!moved)break;}
+  items.forEach(function(it){it.g.style.setProperty('--tx',(it.dx/s).toFixed(1)+'px');it.g.style.setProperty('--ty',(it.dy/s).toFixed(1)+'px');});
+}
+function togglePin(g){
+  var open=!g.classList.contains('open');
+  stage.querySelectorAll('.lg.open').forEach(function(o){o.classList.remove('open');o.setAttribute('aria-expanded','false');});
+  if(open){g.classList.add('open');g.setAttribute('aria-expanded','true');}
+  placePills();
+}
+stage.addEventListener('click',function(e){var g=e.target.closest&&e.target.closest('.lg');if(g&&g.classList.contains('on')){togglePin(g);e.stopPropagation();}});
+stage.addEventListener('keydown',function(e){
+  if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('lg')){e.preventDefault();togglePin(e.target);}
+  else if(e.key==='Escape'){stage.querySelectorAll('.lg.open').forEach(function(o){o.classList.remove('open');o.setAttribute('aria-expanded','false');});}
+});
+document.addEventListener('click',function(){stage.querySelectorAll('.lg.open').forEach(function(o){o.classList.remove('open');o.setAttribute('aria-expanded','false');});});
+function N(){return modes[mode].steps.length;}
+order.forEach(function(m,i){
+  var b=document.createElement('button');b.className='tab';b.type='button';b.id='tab-'+m;
+  b.setAttribute('role','tab');b.setAttribute('aria-controls','panel');
+  b.innerHTML=ICONS[m]+'<span>'+TABLABEL[m]+'</span>';
+  b.onclick=function(){setMode(m,true);};
+  b.onkeydown=function(e){
+    var k=order.indexOf(mode),j=-1;
+    if(e.key==='ArrowRight'){j=(k+1)%order.length;}else if(e.key==='ArrowLeft'){j=(k+order.length-1)%order.length;}
+    if(j>-1){e.preventDefault();setMode(order[j],true);$('tab-'+order[j]).focus();}
+  };
+  tabs.appendChild(b);
+});
+function buildSteps(){
+  list.innerHTML='';
+  modes[mode].steps.forEach(function(s,i){
+    var li=document.createElement('li');
+    var b=document.createElement('button');b.type='button';b.className='node';b.textContent=i+1;
+    b.setAttribute('data-label',s.n);b.setAttribute('aria-label','Step '+(i+1)+': '+s.n);
+    b.onclick=function(){show(i+1,true);};
+    li.appendChild(b);list.appendChild(li);
+  });
+}
+var ledT={};
+function setLed(id,on,delay){
+  clearTimeout(ledT[id]);
+  var e=$(id);
+  if(!on){e.classList.remove('lit');return;}
+  if(e.classList.contains('lit')){return;}
+  ledT[id]=setTimeout(function(){e.classList.add('lit');},delay);
+}
+function resetBridge(){
+  ['ledA','ledB','ledA2','ledB2'].forEach(function(id){clearTimeout(ledT[id]);$(id).classList.remove('lit');});
+}
+function clearScene(m){
+  var root=sceneOf(m);
+  root.querySelectorAll('[data-at]').forEach(function(e){e.classList.remove('on','full','now');});
+  hideScene(m);
+  resetBridge();
+}
+function setMode(m,user){
+  if(m!==mode){clearScene(mode);}
+  mode=m;
+  showScene(m);
+  var idx=order.indexOf(m);
+  tabs.style.setProperty('--i',idx);
+  tabs.querySelector('.thumb').style.transform='translateX('+(idx*100)+'%)';
+  Array.prototype.forEach.call(tabs.querySelectorAll('.tab'),function(t){
+    var sel=t.id==='tab-'+m;t.setAttribute('aria-selected',sel?'true':'false');t.tabIndex=sel?0:-1;
+  });
+  panel.setAttribute('aria-labelledby','tab-'+m);
+  buildSteps();buildLegend();buildPlegend();
+  show(1,false);
+  if(user){startTimer();}
+}
+function bridgeState(n,instant){
+  setLed('ledA',n>=1,instant?0:600);
+  setLed('ledA2',n>=1,instant?0:600);
+  setLed('ledB',false,0);
+  setLed('ledB2',false,0);
+}
+var capBusy=null;
+function writeCaption(s,n,animate){
+  var h=$('ct'),d=$('cd'),m=$('cm'),c=$('cn');
+  var apply=function(){m.textContent=CAPCODE[mode];c.textContent=n+' / '+N();h.textContent=s.t;d.innerHTML=s.d;};
+  if(!animate||reduce||!h.animate||document.documentElement.classList.contains('static')){apply();return;}
+  var out=[h,d];
+  out.forEach(function(e){e.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-4px)'}],{duration:110,easing:'ease-in',fill:'forwards'});});
+  clearTimeout(capBusy);
+  capBusy=setTimeout(function(){
+    apply();
+    out.forEach(function(e,i){e.getAnimations().forEach(function(a){a.cancel();});e.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:360,delay:i*50,easing:'cubic-bezier(.16,1,.3,1)',fill:'backwards'});});
+  },110);
+}
+function show(n,user){
+  var prev=step;step=n;
+  var steps=modes[mode].steps;
+  sceneOf(mode).querySelectorAll('[data-at]').forEach(function(e){
+    var from=+e.dataset.at,to=e.dataset.to?+e.dataset.to:(e.dataset.end?+e.dataset.end:99);      // a step label ends with data-to, a pin with data-end
+    e.classList.toggle('on',!!((n>=from&&n<=to)||(e.dataset.ov&&n===N())));      // data-ov: also shown on the last (overview) step
+    if(e.dataset.full){e.classList.toggle('full',n>=+e.dataset.full);}
+  });
+  sceneOf(mode).querySelectorAll('[data-now]').forEach(function(e){e.classList.toggle('now',n===+e.dataset.now);});
+  $('legend').querySelectorAll('li').forEach(function(li){li.classList.toggle('on',n>=+li.dataset.from);});
+  plegendSync(n);
+  pinsSync();placePills();
+  if(user===true){live.textContent=steps[n-1].t+'. '+steps[n-1].d.replace(/<[^>]+>/g,'');}
+  bridgeState(n,document.documentElement.classList.contains('static'));
+  var nodes=list.querySelectorAll('.node');
+  nodes.forEach(function(b,i){b.classList.toggle('cur',i===n-1);b.classList.toggle('done',i<n-1);if(i===n-1){b.setAttribute('aria-current','step');}else{b.removeAttribute('aria-current');}});
+  track.style.setProperty('--p',steps.length>1?(n-1)/(steps.length-1):0);
+  writeCaption(steps[n-1],n,!!user||prev!==n);
+  if(user===true){startTimer();}
+}
+function layoutTimer(){
+  var nodes=list.querySelectorAll('.node');if(nodes.length<2){return;}
+  var tb=track.getBoundingClientRect();
+  var a=nodes[Math.min(step,nodes.length)-1].getBoundingClientRect();
+  var b=nodes[Math.min(step,nodes.length-1)].getBoundingClientRect();
+  var x0=a.left+a.width/2-tb.left,x1=b.left+b.width/2-tb.left;
+  timerEl.style.left=x0+'px';timerEl.style.width=Math.max(0,x1-x0)+'px';
+}
+function stopTimer(){if(timerAnim){timerAnim.cancel();timerAnim=null;}timerEl.style.transform='scaleX(0)';}
+function startTimer(){
+  stopTimer();
+  if(!playing||reduce||!timerEl.animate){return;}
+  layoutTimer();
+  var last=step>=N();
+  if(last){timerEl.style.width='0px';}
+  timerAnim=timerEl.animate([{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration:stepMs(),easing:'linear',fill:'forwards'});
+  timerAnim.onfinish=function(){timerAnim=null;show(step%N()+1,undefined);startTimer();};
+}
+function play(){playing=true;$('pp').setAttribute('aria-pressed','false');$('pp').setAttribute('aria-label','Pause autoplay');$('pp').innerHTML=IC_PAUSE;startTimer();}
+function pause(){playing=false;$('pp').setAttribute('aria-pressed','true');$('pp').setAttribute('aria-label','Play autoplay');$('pp').innerHTML=IC_PLAY;stopTimer();}
+$('pp').onclick=function(){playing?pause():play();};
+$('next').onclick=function(){show(step%N()+1,true);};
+$('prev').onclick=function(){show((step+N()-2)%N()+1,true);};
+list.addEventListener('keydown',function(e){
+  var k=e.key,t=step;
+  if(k==='ArrowRight'||k==='ArrowDown'){t=step%N()+1;}else if(k==='ArrowLeft'||k==='ArrowUp'){t=(step+N()-2)%N()+1;}else if(k==='Home'){t=1;}else if(k==='End'){t=N();}else{return;}
+  e.preventDefault();show(t,true);var nodes=list.querySelectorAll('.node');nodes[t-1].focus();
+});
+function hold(on){if(!playing||reduce){return;}held=on;if(on){stopTimer();}else{startTimer();}}
+['.stage-wrap','.cap','.nav'].forEach(function(q){var e=document.querySelector(q);
+  e.addEventListener('mouseenter',function(){hold(true);});e.addEventListener('mouseleave',function(){hold(false);});
+  e.addEventListener('focusin',function(){hold(true);});e.addEventListener('focusout',function(){hold(false);});});
+var rz;window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(function(){fitLabels();layoutTimer();},120);});
+document.addEventListener('visibilitychange',function(){if(document.hidden){stopTimer();}else if(playing&&!held){startTimer();}});
+
+var startMode=qs.get('mode')||'out';if(order.indexOf(startMode)<0){startMode='out';}
+var startStep=Math.max(1,parseInt(qs.get('step')||'1',10)||1);
+if(qs.get('static')==='1'){document.documentElement.classList.add('static');}
+playing=qs.get('autoplay')==='1'&&!reduce;      // every diagram starts stopped and the play button starts it; ?autoplay=1 starts it playing (for tests and links), reduced motion never does
+mode=startMode;
+order.forEach(function(m){sceneOf(m).style.display='none';});
+setMode(startMode,false);
+fitLabels();
+if(startStep>1){show(Math.min(startStep,N()),false);}
+if(playing){play();}else{pause();}
+if(reduce&&stage.pauseAnimations){stage.pauseAnimations();stage.setCurrentTime(1.6);}
+</script>
+</body>
+</html>

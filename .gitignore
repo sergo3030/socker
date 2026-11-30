@@ -19,6 +19,11 @@ Thumbs.db
 /tiny/
 /library_alpine_latest/
 
+# the site's build output and installed packages
+site/node_modules/
+site/dist/
+site/.astro/
+
 # OpenTofu working files (the lock file is kept)
 .terraform/
 *.tfplan
