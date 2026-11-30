@@ -39,6 +39,12 @@ variable "manage_ruleset" {
   default     = false
 }
 
+variable "manage_pages" {
+  description = "Turn on GitHub Pages, built and deployed by .github/workflows/pages.yml. Pages on a private repository needs a paid GitHub plan (not known for this account), so it stays off while the repository is private. Turn it on when the repository goes public."
+  type        = bool
+  default     = false
+}
+
 variable "ruleset_enforcement" {
   description = "Enforcement of the main-branch ruleset. `disabled` is the break-glass: use it only to fix a broken required check."
   type        = string

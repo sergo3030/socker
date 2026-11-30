@@ -1,7 +1,7 @@
 # infra/github
 
 OpenTofu code for the settings of the `socker` repository on GitHub: the repository
-itself, Dependabot, what Actions may do, and (later) the protection of `main`. It is
+itself, Dependabot, what Actions may do, and (later) the protection of `main` and GitHub Pages. It is
 planned and applied **locally only**. CI cannot run it, because changing repository
 settings needs an admin token, and no token is stored in GitHub. It follows the same
 layout as the `infra/github` root of the devops-portfolio repository.
@@ -11,6 +11,7 @@ layout as the `infra/github` root of the devops-portfolio repository.
 | `repository.tf` | the repository (private for now), topics, merge methods (rebase only), Dependabot alerts, secret scanning when asked |
 | `actions.tf` | Actions: selected actions only, every action pinned to a commit SHA, a read-only token, Dependabot security updates |
 | `ruleset.tf` | the ruleset that protects `main`; off until the repository goes public |
+| `pages.tf` | GitHub Pages for the site in `site/`, built and deployed by `.github/workflows/pages.yml`; off until the repository goes public |
 | `tests/` | `tofu test` with a mocked provider, no token and no network |
 
 ## Prerequisites
@@ -65,7 +66,7 @@ to use private vulnerability reporting.
    tofu apply tfplan
    ```
 
-2. The ruleset: `tofu plan -var visibility=public -var enable_secret_scanning=true -var manage_ruleset=true`.
+2. The ruleset and Pages: `tofu plan -var visibility=public -var enable_secret_scanning=true -var manage_ruleset=true -var manage_pages=true`.
    The CI check must have run at least once, or no pull request can be merged. From then on
    change the defaults in `variables.tf` to the new values, so a plain `tofu plan` shows no drift.
 3. Settings the provider cannot manage, set once with `gh api` (taken from the devops-portfolio
@@ -73,7 +74,9 @@ to use private vulnerability reporting.
    - Private vulnerability reporting: `PUT /repos/sergo3030/socker/private-vulnerability-reporting`
    - Fork PR approval: `PUT /repos/sergo3030/socker/actions/permissions/fork-pr-contributor-approval`
      with `approval_policy=all_external_contributors`
-4. Check the first public run of the workflow.
+4. Check the first public run of the workflows. The site is deployed by the next push to `main` that
+   touches `site/`, or by hand: `gh workflow run pages.yml`. Its deploy job checks that the page served at
+   `https://sergo3030.github.io/socker/` is the page that was built (`site/scripts/verify-site.sh`).
 
 ## Adding an action
 
@@ -93,6 +96,8 @@ tofu import github_actions_repository_permissions.this socker
 tofu import github_workflow_repository_permissions.this socker
 tofu import github_repository_dependabot_security_updates.this socker
 ```
+
+With Pages on, also `tofu import 'github_repository_pages.this[0]' socker` (not tried).
 
 The import ID of each resource is the repository name. Only the first two imports were used in the
 devops-portfolio runbook; the other three are not tried. Reading the plan after an import shows what is missing.
