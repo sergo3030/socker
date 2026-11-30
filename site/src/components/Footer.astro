@@ -1,0 +1,93 @@
+---
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const repo = 'https://github.com/sergo3030/socker';
+
+// Real commands; the marquee repeats them, so it is hidden from screen readers.
+const commands = [
+  'socker pull alpine',
+  'socker run -d --name web tiny sleep 300',
+  'socker ps',
+  'socker exec web ps',
+  'socker logs web',
+  'socker run --memory 20m --pids 20 tiny sh',
+  'socker run --net bridge -p 8080:8000 tiny sh',
+  'socker images',
+  'socker rm -f web',
+];
+const project = [
+  { label: 'Source on GitHub', href: repo },
+  { label: 'README', href: `${repo}#readme` },
+  { label: 'Security policy', href: `${repo}/blob/main/SECURITY.md` },
+  { label: 'MIT licence', href: `${repo}/blob/main/LICENSE` },
+];
+const page = [
+  { label: 'How it works', href: '#how' },
+  { label: 'Run it', href: '#run' },
+  { label: 'Diagrams', href: '#diagrams' },
+];
+---
+
+<footer class="mt-6 overflow-hidden rounded-t-[28px] bg-ink text-white md:mx-3">
+  <div class="overflow-hidden bg-ember text-ink" aria-hidden="true">
+    <div class="marquee-track flex w-max">
+      {
+        [0, 1].map(() => (
+          <div class="flex shrink-0">
+            {commands.map((c) => (
+              <span class="flex items-center gap-5 py-3.5 pr-5 font-mono text-sm font-medium whitespace-nowrap">
+                {c}
+                <i class="block size-2 bg-ink" />
+              </span>
+            ))}
+          </div>
+        ))
+      }
+    </div>
+  </div>
+
+  <div class="mx-auto grid w-full max-w-[1320px] grid-cols-1 gap-10 px-5 pt-14 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] md:px-8 md:pt-16">
+    <div>
+      <a href={`${base}/`} class="inline-flex items-center gap-2.5 rounded-lg text-lg font-semibold">
+        <img src={`${base}/favicon.svg`} alt="" width="30" height="30" />
+        socker
+      </a>
+      <p class="mt-4 max-w-[30em] leading-relaxed text-on-ink">
+        A small container runtime written in Bash, built to learn how containers work. Inspired by{' '}
+        <a href="https://github.com/p8952/bocker" class="text-white underline decoration-white/40 underline-offset-4 hover:decoration-white">bocker</a>.
+        It is not a security boundary.
+      </p>
+    </div>
+    <nav aria-labelledby="footer-project">
+      <h2 id="footer-project" class="font-mono text-[13px] font-medium uppercase tracking-[0.14em] text-on-ink">Project</h2>
+      <ul class="mt-4 grid gap-1">
+        {
+          project.map((l) => (
+            <li>
+              <a href={l.href} class="inline-flex min-h-10 items-center text-white underline decoration-transparent underline-offset-4 transition-colors hover:decoration-sun">
+                {l.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+    <nav aria-labelledby="footer-page">
+      <h2 id="footer-page" class="font-mono text-[13px] font-medium uppercase tracking-[0.14em] text-on-ink">On this page</h2>
+      <ul class="mt-4 grid gap-1">
+        {
+          page.map((l) => (
+            <li>
+              <a href={l.href} class="inline-flex min-h-10 items-center text-white underline decoration-transparent underline-offset-4 transition-colors hover:decoration-sun">
+                {l.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+  </div>
+
+  <p aria-hidden="true" class="font-pixel mt-14 translate-y-[14%] select-none text-center text-[27vw] leading-[0.78] text-sun md:text-[min(24vw,23rem)]">
+    SOCKER
+  </p>
+</footer>

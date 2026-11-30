@@ -1,0 +1,134 @@
+---
+const repo = 'https://github.com/sergo3030/socker';
+
+// A real session, measured with the test image `tiny`. Kinds: # comment, $ command, > output.
+const session: [string, string][] = [
+  ['#', 'tiny: the test image, a folder with busybox in it'],
+  ['$', 'socker run -d --name web tiny sleep 300'],
+  ['>', 'web'],
+  ['$', 'socker ps'],
+  ['>', 'NAME  IMAGE  COMMAND    STATUS   IP\nweb   tiny   sleep 300  <span class="text-ok">running</span>  -'],
+  ['$', 'socker exec web ps'],
+  ['>', 'PID   USER     COMMAND\n    1 0        sleep 300\n   28 0        ps'],
+  ['$', 'socker rm -f web'],
+  ['>', 'web'],
+];
+const line = ([k, t]: [string, string]) =>
+  k === '#'
+    ? `<span class="text-term-dim"># ${t}</span>`
+    : k === '$'
+      ? `<span class="text-sun">$</span> <span class="text-white">${t}</span>`
+      : `<span class="text-term-dim">${t}</span>`;
+const full = session.map(line).join('\n') + '\n<span class="text-sun">$</span> <span class="term-cursor"></span>';
+const clone = 'git clone https://github.com/sergo3030/socker\ncd socker && ./socker --help';
+---
+
+<section id="run" aria-labelledby="run-title" class="border-t border-line">
+  <div
+    class="mx-auto grid w-full max-w-[1320px] grid-cols-1 items-center gap-12 px-5 py-24 md:px-8 md:py-32 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16"
+  >
+    <div>
+      <p data-reveal class="font-mono text-[13px] font-medium uppercase tracking-[0.14em] text-ink-2">[03/04] run it</p>
+      <h2 id="run-title" data-reveal class="mt-4 text-[40px] font-semibold leading-[1.02] tracking-[-0.035em] text-balance md:text-6xl">
+        Clone it and run a container.
+      </h2>
+      <p data-reveal class="mt-6 max-w-[34em] text-lg leading-relaxed text-ink-2 [&_code]:font-mono [&_code]:text-[0.9em] [&_code]:text-ink">
+        socker runs as a normal user, with user namespaces; only <code>--net bridge</code> needs root. It needs Linux with
+        namespaces, cgroups v2 and overlayfs, and a few tools: bash, util-linux, iproute2, nftables, curl and jq.
+      </p>
+
+      <div data-reveal class="mt-8 flex max-w-[34rem] items-start gap-3 rounded-2xl border border-line bg-surface p-2 pl-4">
+        <pre class="min-w-0 flex-1 overflow-x-auto py-2 font-mono text-[14px] leading-6" data-lenis-prevent-horizontal><code><span class="text-cube">$</span> git clone https://github.com/sergo3030/socker
+<span class="text-cube">$</span> cd socker && ./socker --help</code></pre>
+        <button
+          type="button"
+          data-copy={clone}
+          class="min-h-11 shrink-0 rounded-xl bg-canvas px-4 text-sm font-semibold transition-colors duration-150 hover:bg-line"
+          >Copy</button
+        >
+      </div>
+      <p data-reveal class="mt-5">
+        <a
+          href={`${repo}#quick-start`}
+          class="font-semibold underline decoration-ember decoration-2 underline-offset-[6px] transition-colors hover:text-cube"
+          >All the commands and options in the README</a
+        >
+      </p>
+    </div>
+
+    <div data-reveal class="min-w-0">
+      <div class="overflow-hidden rounded-2xl bg-term text-term-ink shadow-[0_40px_70px_-40px_rgba(23,22,63,0.7)]">
+        <div aria-hidden="true" class="flex h-10 items-center gap-2 bg-term-bar px-4 font-mono text-[13px] text-term-dim">
+          <i class="size-[11px] rounded-full bg-[#3d3a85]"></i><i class="size-[11px] rounded-full bg-[#3d3a85]"></i><i
+            class="size-[11px] rounded-full bg-[#3d3a85]"></i>
+          <span class="ml-2">~/socker: bash</span>
+        </div>
+        <pre
+          data-session={JSON.stringify(session)}
+          data-lenis-prevent-horizontal
+          aria-label="A terminal session: start a container in the background, list it, run ps inside it, then remove it"
+          class="m-0 overflow-x-auto p-5 font-mono text-[12.5px] leading-[1.8] sm:text-[14px] md:p-6 md:text-[15px]"><code set:html={full} /></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import gsap from 'gsap';
+  import { ScrollTrigger } from 'gsap/ScrollTrigger';
+
+  gsap.registerPlugin(ScrollTrigger);
+
+  // Copy the clone lines.
+  document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy ?? '');
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Select it';
+      }
+      setTimeout(() => (button.textContent = 'Copy'), 1600);
+    });
+  });
+
+  // Type the session once, when it scrolls into view. Without motion, the full session stays as rendered.
+  const pre = document.querySelector<HTMLElement>('[data-session]');
+  const code = pre?.querySelector('code');
+  if (pre && code && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    const session = JSON.parse(pre.dataset.session ?? '[]') as [string, string][];
+    const full = code.innerHTML;
+    const prompt = '<span class="text-sun">$</span> ';
+    const cursor = '<span class="term-cursor"></span>';
+    pre.style.minHeight = `${pre.offsetHeight}px`;
+    code.innerHTML = prompt + cursor;
+
+    const tl = gsap.timeline({ paused: true, onComplete: () => (code.innerHTML = full) });
+    let done = '';
+    let t = 0.2;
+    for (const [kind, text] of session) {
+      if (kind === '$') {
+        const o = { n: 0 };
+        const before = done;
+        tl.to(o, {
+          n: text.length,
+          duration: text.length / 34,
+          ease: 'none',
+          onUpdate: () => {
+            code.innerHTML = before + prompt + '<span class="text-white">' + text.slice(0, Math.round(o.n)) + '</span>' + cursor;
+          },
+        }, t);
+        t += text.length / 34 + 0.25;
+        done += prompt + '<span class="text-white">' + text + '</span>\n';
+      } else {
+        done += `<span class="text-term-dim">${kind === '#' ? '# ' : ''}${text}</span>\n`;
+        const snapshot = done;
+        tl.call(() => {
+          code.innerHTML = snapshot + prompt + cursor;
+        }, undefined, t);
+        t += kind === '#' ? 0.5 : 0.4;
+      }
+    }
+    ScrollTrigger.create({ trigger: pre, start: 'top 75%', once: true, onEnter: () => tl.play() });
+  }
+</script>

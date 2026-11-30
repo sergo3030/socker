@@ -130,3 +130,5 @@ The root tests change the host's firewall and `net.ipv4.ip_forward`, and clean u
 ## Licence
 
 MIT, see [LICENSE](LICENSE).
+
+The dot grid behind the site's first screen, [`site/src/components/react/DotGrid.tsx`](site/src/components/react/DotGrid.tsx), comes from [React Bits](https://reactbits.dev) and keeps its own licence (MIT + Commons Clause), in [`LICENSE-react-bits.md`](site/src/components/react/LICENSE-react-bits.md).

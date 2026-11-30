@@ -1,0 +1,93 @@
+@import "tailwindcss";
+@import "lenis/dist/lenis.css";
+
+/* Design tokens. Colours come from the socker mascot and the cube mark. */
+@theme {
+  --color-canvas: #efeee9;
+  --color-surface: #f8f7f3;
+  --color-line: #d9d6cc;
+  --color-dot: #cfcbc0;
+  --color-ink: #1d1b52;
+  --color-ink-2: #4f4d6b;
+  --color-ember: #fd7932;
+  --color-sun: #ffcf1e;
+  --color-grape: #c163e5;
+  --color-cube: #3d3ba6;
+  --color-on-ink: #c9c7e6;
+
+  /* The terminal in the Run it section. */
+  --color-term: #17163f;
+  --color-term-bar: #221f5c;
+  --color-term-ink: #e9e7ff;
+  --color-term-dim: #a3a0d4;
+  --color-ok: #7ee0a8;
+
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --font-pixel: "Geist Pixel", "Geist Mono", ui-monospace, monospace;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    scrollbar-color: var(--color-line) var(--color-canvas);
+  }
+  ::selection {
+    background: var(--color-sun);
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-cube);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  /* On the dark footer the indigo ring would not show. */
+  footer :focus-visible {
+    outline-color: var(--color-sun);
+  }
+}
+
+/* Elements that the entrance animates start hidden only when scripts run and motion is allowed,
+   so a page without JavaScript, or with reduced motion, shows everything at once. */
+@media (prefers-reduced-motion: no-preference) {
+  html.js [data-enter] {
+    visibility: hidden;
+  }
+}
+
+/* The command marquee in the footer, and the terminal cursor. Both stop with reduced motion. */
+@layer components {
+  .marquee-track {
+    animation: marquee 48s linear infinite;
+  }
+  .term-cursor {
+    display: inline-block;
+    width: 0.6em;
+    height: 1.15em;
+    vertical-align: -0.2em;
+    background: var(--color-sun);
+    animation: blink 1.1s steps(1) infinite;
+  }
+}
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track,
+  .term-cursor {
+    animation: none;
+  }
+}

@@ -1,0 +1,98 @@
+---
+// The five things `socker run` builds, in the order the code does them.
+// Each step names the function to read and shows the real line from `socker`.
+const steps = [
+  {
+    n: '01',
+    title: 'Namespaces',
+    tag: 'namespaces',
+    color: 'bg-cube text-white',
+    fn: 'sock_run',
+    text: 'socker starts the command with <code>unshare</code> in new user, PID, mount, UTS and IPC namespaces. It sees only its own processes and hostname, and it is root inside without being root on the host.',
+    code: 'unshare --user --map-root-user --pid --uts --ipc \\\n  --mount --fork --kill-child',
+  },
+  {
+    n: '02',
+    title: 'A writable layer',
+    tag: 'overlayfs',
+    color: 'bg-grape text-ink',
+    fn: 'container_init',
+    text: 'The image is the read-only lower layer, and each container gets an upper layer of its own. Every write lands in the upper layer, so the image never changes and each container starts clean.',
+    code: 'mount -t overlay overlay \\\n  -o lowerdir=…,upperdir=…,workdir=… merged',
+  },
+  {
+    n: '03',
+    title: 'A root of its own',
+    tag: 'pivot_root',
+    color: 'bg-sun text-ink',
+    fn: 'container_init',
+    text: '<code>pivot_root</code> makes the merged folder the new <code>/</code>, then the old root is unmounted. The host’s files are out of reach from inside.',
+    code: 'pivot_root . .old\numount -l /.old',
+  },
+  {
+    n: '04',
+    title: 'Limits',
+    tag: 'cgroups v2',
+    color: 'bg-ember text-ink',
+    fn: 'build_cgroup_scope',
+    text: 'With <code>--memory</code>, <code>--cpus</code> or <code>--pids</code>, the container starts in a systemd scope that carries the limits, so one container cannot starve the host.',
+    code: 'systemd-run --user --scope \\\n  -p MemoryMax=20M -p MemorySwapMax=0 --',
+  },
+  {
+    n: '05',
+    title: 'A network',
+    tag: 'nftables',
+    color: 'bg-ink text-white',
+    fn: 'network_connect',
+    text: 'With <code>--net bridge</code>, a veth pair joins the container to the bridge <code>socker0</code>. nftables masquerades its traffic on the way out and forwards published ports on the way in.',
+    code: 'ip link add veth2 type veth \\\n  peer name eth0 netns "$pid"',
+  },
+];
+---
+
+<section id="how" aria-labelledby="how-title" class="border-t border-line">
+  <div class="mx-auto w-full max-w-[1320px] px-5 py-24 md:px-8 md:py-32">
+    <div class="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:items-end md:gap-12">
+      <div>
+        <p data-reveal class="font-mono text-[13px] font-medium uppercase tracking-[0.14em] text-ink-2">[02/04] how it works</p>
+        <h2 id="how-title" data-reveal class="mt-4 text-[40px] font-semibold leading-[1.02] tracking-[-0.035em] text-balance md:text-6xl">
+          Five steps from a command to a container.
+        </h2>
+      </div>
+      <p data-reveal class="max-w-md text-lg leading-relaxed text-ink-2 md:justify-self-end">
+        Each step is a few lines of Bash. The function under each one is where to read it in the script.
+      </p>
+    </div>
+
+    <ol class="mt-14 md:mt-20">
+      {
+        steps.map((s) => (
+          <li
+            data-row
+            class="grid grid-cols-1 gap-x-10 gap-y-4 border-t border-line py-8 md:grid-cols-[104px_minmax(0,1fr)_minmax(0,1fr)] md:py-10"
+          >
+            <span aria-hidden="true" class="font-pixel text-5xl leading-none md:text-7xl">
+              {s.n}
+            </span>
+            <div>
+              <div class="flex flex-wrap items-center gap-3">
+                <h3 class="text-2xl font-semibold tracking-tight md:text-[28px]">{s.title}</h3>
+                <span class:list={['rounded-full px-3 py-1 font-mono text-[13px] font-medium', s.color]}>{s.tag}</span>
+              </div>
+              <p
+                class="mt-3 max-w-[36em] text-[17px] leading-relaxed text-ink-2 [&_code]:font-mono [&_code]:text-[0.92em] [&_code]:text-ink"
+                set:html={s.text}
+              />
+            </div>
+            <figure class="m-0 min-w-0 self-start rounded-2xl border border-line bg-surface p-4 md:p-5">
+              <figcaption class="font-mono text-[12px] text-ink-2">
+                in <code class="text-ink">{s.fn}</code>
+              </figcaption>
+              <pre class="mt-2 whitespace-pre-wrap break-words font-mono text-[14px] leading-6 text-ink"><code>{s.code}</code></pre>
+            </figure>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
