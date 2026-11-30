@@ -4,12 +4,12 @@ mock_provider "github" {}
 
 # ---------------------------------------------------------------- repository
 
-run "repository_is_private_by_default" {
+run "repository_is_public_by_default" {
   command = plan
 
   assert {
-    condition     = github_repository.this.visibility == "private"
-    error_message = "visibility must default to private"
+    condition     = github_repository.this.visibility == "public"
+    error_message = "visibility must default to public"
   }
 
   assert {
@@ -18,15 +18,15 @@ run "repository_is_private_by_default" {
   }
 }
 
-run "visibility_can_be_set_public" {
+run "visibility_can_be_set_private" {
   command = plan
 
   variables {
-    visibility = "public"
+    visibility = "private"
   }
 
   assert {
-    condition     = github_repository.this.visibility == "public"
+    condition     = github_repository.this.visibility == "private"
     error_message = "the visibility variable must reach the repository"
   }
 }
@@ -74,8 +74,12 @@ run "wiki_and_projects_are_off_and_issues_are_on" {
   }
 }
 
-run "security_block_is_skipped_while_private" {
+run "security_block_is_skipped_when_scanning_is_off" {
   command = plan
+
+  variables {
+    enable_secret_scanning = false
+  }
 
   assert {
     condition     = length(github_repository.this.security_and_analysis) == 0
@@ -83,12 +87,8 @@ run "security_block_is_skipped_while_private" {
   }
 }
 
-run "secret_scanning_and_push_protection_are_enabled_when_asked" {
+run "secret_scanning_and_push_protection_are_enabled_by_default" {
   command = plan
-
-  variables {
-    enable_secret_scanning = true
-  }
 
   assert {
     condition     = github_repository.this.security_and_analysis[0].secret_scanning[0].status == "enabled"
@@ -112,12 +112,25 @@ run "dependabot_alerts_are_on" {
 
 # ---------------------------------------------------------------- ruleset
 
-run "ruleset_is_off_by_default" {
+run "ruleset_is_on_by_default" {
   command = plan
 
   assert {
+    condition     = length(github_repository_ruleset.main) == 1
+    error_message = "main is protected now that the repository is public"
+  }
+}
+
+run "ruleset_can_be_turned_off" {
+  command = plan
+
+  variables {
+    manage_ruleset = false
+  }
+
+  assert {
     condition     = length(github_repository_ruleset.main) == 0
-    error_message = "no ruleset while the repository is private"
+    error_message = "manage_ruleset = false must remove the ruleset"
   }
 }
 
@@ -245,21 +258,21 @@ run "workflow_token_is_read_only" {
 
 # ---------------------------------------------------------------- pages
 
-run "pages_is_off_by_default" {
+run "pages_can_be_turned_off" {
   command = plan
+
+  variables {
+    manage_pages = false
+  }
 
   assert {
     condition     = length(github_repository_pages.this) == 0
-    error_message = "no Pages site while the repository is private"
+    error_message = "manage_pages = false must remove the Pages site"
   }
 }
 
 run "pages_is_built_by_the_workflow" {
   command = plan
-
-  variables {
-    manage_pages = true
-  }
 
   assert {
     condition     = github_repository_pages.this[0].build_type == "workflow"

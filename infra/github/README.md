@@ -1,17 +1,17 @@
 # infra/github
 
 OpenTofu code for the settings of the `socker` repository on GitHub: the repository
-itself, Dependabot, what Actions may do, and (later) the protection of `main` and GitHub Pages. It is
+itself, Dependabot, what Actions may do, the protection of `main` and GitHub Pages. It is
 planned and applied **locally only**. CI cannot run it, because changing repository
 settings needs an admin token, and no token is stored in GitHub. It follows the same
 layout as the `infra/github` root of the devops-portfolio repository.
 
 | File | What it manages |
 | --- | --- |
-| `repository.tf` | the repository (private for now), topics, merge methods (rebase only), Dependabot alerts, secret scanning when asked |
+| `repository.tf` | the repository (public), topics, merge methods (rebase only), Dependabot alerts, secret scanning when asked |
 | `actions.tf` | Actions: selected actions only, every action pinned to a commit SHA, a read-only token, Dependabot security updates |
-| `ruleset.tf` | the ruleset that protects `main`; off until the repository goes public |
-| `pages.tf` | GitHub Pages for the site in `site/`, built and deployed by `.github/workflows/pages.yml`; off until the repository goes public |
+| `ruleset.tf` | the ruleset that protects `main` (pull requests only, the CI check must pass) |
+| `pages.tf` | GitHub Pages for the site in `site/`, built and deployed by `.github/workflows/pages.yml` |
 | `tests/` | `tofu test` with a mocked provider, no token and no network |
 
 ## Prerequisites
@@ -52,7 +52,9 @@ git push -u origin main
 
 ## Going public
 
-Four steps, in this order. Do not skip the check of `SECURITY.md`, which tells reporters
+Done on 2026-11-30, in this order; the defaults in `variables.tf` now hold the public values. Step 1's
+second apply planned no change: GitHub had already turned on secret scanning and push protection with the flip.
+The steps stay here as the record. Four steps, in this order. Do not skip the check of `SECURITY.md`, which tells reporters
 to use private vulnerability reporting.
 
 1. Visibility only. GitHub rejects secret scanning and push protection in the same update

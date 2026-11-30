@@ -17,9 +17,9 @@ variable "repository_description" {
 }
 
 variable "visibility" {
-  description = "Repository visibility. The repository starts private and goes public later (see README.md)."
+  description = "Repository visibility. The repository was private until it went public (see README.md); public is the default now."
   type        = string
-  default     = "private"
+  default     = "public"
 
   validation {
     condition     = contains(["private", "public"], var.visibility)
@@ -30,19 +30,19 @@ variable "visibility" {
 variable "enable_secret_scanning" {
   description = "Manage secret scanning and push protection. Needs a public repository (free) or a paid plan: leave false while the repository is private. When going public, apply with visibility public and false first, then apply again with true."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "manage_ruleset" {
   description = "Create the ruleset that protects main. Rulesets on a private repository need a paid GitHub plan (not known for this account), so it stays off while the repository is private. Turn it on when the repository goes public."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "manage_pages" {
   description = "Turn on GitHub Pages, built and deployed by .github/workflows/pages.yml. Pages on a private repository needs a paid GitHub plan (not known for this account), so it stays off while the repository is private. Turn it on when the repository goes public."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "ruleset_enforcement" {
