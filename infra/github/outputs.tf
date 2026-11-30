@@ -12,3 +12,8 @@ output "visibility" {
   description = "Visibility of the managed repository."
   value       = github_repository.this.visibility
 }
+
+output "pages_url" {
+  description = "Address of the site once Pages is on; null while it is off."
+  value       = var.manage_pages ? github_repository_pages.this[0].html_url : null
+}

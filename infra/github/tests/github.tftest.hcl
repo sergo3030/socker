@@ -242,3 +242,32 @@ run "workflow_token_is_read_only" {
     error_message = "workflows must not approve pull requests"
   }
 }
+
+# ---------------------------------------------------------------- pages
+
+run "pages_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(github_repository_pages.this) == 0
+    error_message = "no Pages site while the repository is private"
+  }
+}
+
+run "pages_is_built_by_the_workflow" {
+  command = plan
+
+  variables {
+    manage_pages = true
+  }
+
+  assert {
+    condition     = github_repository_pages.this[0].build_type == "workflow"
+    error_message = "the site is built by .github/workflows/pages.yml, not from a branch"
+  }
+
+  assert {
+    condition     = github_repository_pages.this[0].repository == "socker"
+    error_message = "Pages belongs to the socker repository"
+  }
+}
