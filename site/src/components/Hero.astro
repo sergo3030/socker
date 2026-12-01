@@ -1,23 +1,36 @@
 ---
 import { Image } from 'astro:assets';
-import mascot from '../assets/mascot-cutout.webp';
+import mascot from '../assets/mascot.webp';
 import DotGrid from './react/DotGrid';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const repo = 'https://github.com/sergo3030/socker';
 const letters = ['S', 'O', 'C', 'K', 'E', 'R'];
 
-// What socker builds a container from. Each tag is placed around the mascot.
+// What socker builds a container from, as cursor tags around the mascot. x and y place the cursor tip,
+// in % of the mascot's image. The tags keep clear of its key parts, measured on the image: the eyes
+// (x 15-67%, y 1-25%), the orange heel (x 3-32%, y 22-47%) and toe (x 70-99%, y 18-47%), and the cuff
+// (x 2-63%, y 72-99%). They also stay off the letters of SOCKER (y about 25-65%) and keep their distance from
+// each other. A flipped tag has its cursor on the right. show: the number of tags a screen must have room for
+// before this one appears (2 always; 4 and 5 are the tags4 and tags5 variants in global.css), so a smaller or
+// shorter screen gets fewer tags instead of a crowded mascot.
 const tags = [
-  { label: 'namespaces', color: 'bg-cube text-white', pos: 'left-[-6%] top-[18%]', arrow: 'text-cube' },
-  { label: 'pivot_root', color: 'bg-sun text-ink', pos: 'right-[-24%] top-[16%]', arrow: 'text-sun' },
-  { label: 'overlayfs', color: 'bg-grape text-ink', pos: 'left-[-16%] top-[58%]', arrow: 'text-grape' },
-  { label: 'cgroups v2', color: 'bg-ember text-ink', pos: 'right-[-14%] top-[52%]', arrow: 'text-ember' },
-  { label: 'nftables', color: 'bg-ink text-white', pos: 'right-[2%] bottom-[2%]', arrow: 'text-ink' },
+  { label: 'namespaces', color: 'bg-cube text-white', arrow: 'text-cube', x: 10, y: 12, flip: true, show: 4 },
+  { label: 'pivot_root', color: 'bg-sun text-ink', arrow: 'text-sun', x: 71, y: 4, flip: false, show: 2 },
+  { label: 'overlayfs', color: 'bg-grape text-ink', arrow: 'text-grape', x: 74, y: 94, flip: false, show: 5 },
+  { label: 'cgroups v2', color: 'bg-ember text-ink', arrow: 'text-ember', x: 67, y: 74, flip: false, show: 2 },
+  { label: 'nftables', color: 'bg-ink text-white', arrow: 'text-ink', x: -1, y: 84, flip: true, show: 4 },
 ];
+const cursor = 'M2 1.5 14 6.4 8.6 8.1 6.7 13.8z';
+const display: Record<number, string> = { 2: 'inline-flex', 4: 'hidden tags4:inline-flex', 5: 'hidden tags5:inline-flex' };
 ---
 
-<section data-hero class="relative isolate flex min-h-dvh flex-col overflow-clip">
+<!-- --m is the width of the mascot. On a wide screen it is also capped by the height, so a short screen gets a
+     smaller mascot, and the word is sized from it, so the two keep their proportions at every size. -->
+<section
+  data-hero
+  class="relative isolate flex min-h-dvh flex-col overflow-clip [--m:min(54vw,22rem)] md:[--m:min(30vw,23rem,calc((100dvh-24rem)*0.64))]"
+>
   <div class="absolute inset-0 -z-10" aria-hidden="true">
     <DotGrid
       client:idle
@@ -64,28 +77,38 @@ const tags = [
       </p>
     </div>
 
-    <div class="relative flex items-center justify-center py-6 md:py-0">
+    <div class="relative flex min-h-[calc(var(--m)*1.6)] items-center md:min-h-[calc(var(--m)*1.5)] justify-center py-6 md:py-0">
       <h1 class="relative w-full select-none text-center">
         <span class="sr-only">socker: a container runtime in 1,167 lines of Bash</span>
-        <span aria-hidden="true" class="font-pixel block text-[23vw] leading-[0.82] tracking-[-0.02em] text-ink md:text-[min(19vw,17.5rem)]">
+        <span aria-hidden="true" class="font-pixel block text-[23vw] leading-[0.82] tracking-[-0.02em] text-ink md:text-[length:calc(var(--m)*0.75)]">
           {letters.map((l) => <span data-letter data-enter class="inline-block">{l}</span>)}
         </span>
       </h1>
-      <div class="pointer-events-none absolute left-1/2 top-1/2 w-[min(54vw,22rem)] -translate-x-1/2 -translate-y-[46%] md:w-[min(30vw,23rem)]">
+      <div class="pointer-events-none absolute left-1/2 top-1/2 w-(--m) -translate-x-1/2 -translate-y-[46%]">
         <div data-enter="mascot" class="relative">
           <Image
             src={mascot}
-            widths={[320, 480, 720]}
+            widths={[320, 480, 634]}
             sizes="(max-width: 768px) 54vw, 23rem"
             alt="The socker mascot: a yellow sock puppet with big eyes and a purple cuff"
             loading="eager"
             fetchpriority="high"
             class="h-auto w-full drop-shadow-[0_28px_28px_rgba(29,27,82,0.18)]"
           />
-          {tags.map((t, i) => (
-            <span data-enter="tag" class:list={['absolute items-center gap-1.5', t.pos, i > 2 ? 'hidden md:inline-flex' : 'inline-flex']}>
-              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" class:list={[t.arrow, '-mr-1 -mt-4 rotate-[-8deg]']} fill="currentColor"><path d="M2 1.5 14 6.4 8.6 8.1 6.7 13.8z"></path></svg>
-              <span class:list={['rounded-full px-3 py-1.5 font-mono text-[13px] font-medium shadow-[0_6px_14px_-6px_rgba(29,27,82,0.35)]', t.color]}>{t.label}</span>
+          {tags.map((t) => (
+            <span
+              data-enter="tag"
+              data-tag={t.label}
+              style={`left:${t.x}%;top:${t.y}%`}
+              class:list={['absolute items-center gap-1.5', t.flip && '-translate-x-full', display[t.show]]}
+            >
+              {!t.flip && (
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" class:list={[t.arrow, '-mr-1 -mt-4 rotate-[-8deg]']} fill="currentColor"><path d={cursor}></path></svg>
+              )}
+              <span class:list={['rounded-full px-3 py-1.5 font-mono text-[13px] font-medium whitespace-nowrap shadow-[0_6px_14px_-6px_rgba(29,27,82,0.35)]', t.color]}>{t.label}</span>
+              {t.flip && (
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" class:list={[t.arrow, '-ml-1 -mt-4 -scale-x-100 rotate-[8deg]']} fill="currentColor"><path d={cursor}></path></svg>
+              )}
             </span>
           ))}
         </div>

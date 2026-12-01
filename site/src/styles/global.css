@@ -53,6 +53,11 @@
   }
 }
 
+/* Room for more cursor tags around the hero mascot: the screen is wide enough, and tall enough that the
+   mascot (sized from the height on a short screen) is not small. See the tags in Hero.astro. */
+@custom-variant tags4 (@media (min-width: 64rem) and (min-height: 47.5rem));
+@custom-variant tags5 (@media (min-width: 80rem) and (min-height: 52.5rem));
+
 /* Elements that the entrance animates start hidden only when scripts run and motion is allowed,
    so a page without JavaScript, or with reduced motion, shows everything at once. */
 @media (prefers-reduced-motion: no-preference) {
