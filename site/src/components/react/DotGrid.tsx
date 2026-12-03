@@ -1,6 +1,8 @@
 'use client';
 
-// DotGrid, from React Bits (https://reactbits.dev) by David Haz, used unchanged.
+// DotGrid, from React Bits (https://reactbits.dev) by David Haz. Changed for socker: the optional props
+// activePalette and paletteMode colour the dots near the cursor with a gradient (heat, ring or sweep);
+// without them it behaves as the original.
 // Licence: MIT + Commons Clause, see LICENSE-react-bits.md in this folder. It is not covered by
 // the MIT licence of socker.
 
@@ -59,12 +61,23 @@ in float vEnergy;
 uniform vec2 uResolution;
 uniform vec3 uBase;
 uniform vec3 uActive;
+uniform vec3 uPal[6];
+uniform int uPalCount;
+uniform int uPalMode;
+uniform vec2 uPointer;
 uniform float uGlow;
 uniform float uOpacity;
 uniform float uFade;
 uniform int uShape;
 
 out vec4 outColor;
+
+// t from 0 to 1, read along the palette uPal[0..uPalCount-1]
+vec3 palette(float t) {
+  float x = clamp(t, 0.0, 1.0) * float(uPalCount - 1);
+  int i = min(int(floor(x)), uPalCount - 2);
+  return mix(uPal[i], uPal[i + 1], x - float(i));
+}
 
 float smootherstep01(float t) {
   t = clamp(t, 0.0, 1.0);
@@ -84,7 +97,20 @@ void main() {
   float body = clamp(0.5 - d / aa, 0.0, 1.0);
   float halo = uGlow * vEnergy * 0.5 * exp(-max(d, 0.0) / max(vRadius * 1.3, 0.6));
   float alpha = body + (1.0 - body) * halo;
-  vec3 color = mix(uBase, uActive, clamp(vEnergy * 1.2, 0.0, 1.0));
+  vec3 hue = uActive;
+  if (uPalCount >= 2) {
+    float t;
+    if (uPalMode == 0) {
+      t = 1.0 - smoothstep(0.12, 0.8, vEnergy); // heat: the first colour under the cursor, the last at the edge
+    } else if (uPalMode == 1) {
+      vec2 d = vPoint - uPointer; // ring: the colour turns with the angle around the cursor
+      t = fract(atan(d.y, d.x) / 6.2831853 + 0.5);
+    } else {
+      t = clamp(vPoint.x / uResolution.x, 0.0, 1.0); // sweep: the colour follows the position across the page
+    }
+    hue = palette(t);
+  }
+  vec3 color = mix(uBase, hue, clamp(vEnergy * 1.2, 0.0, 1.0));
   float fade = 1.0;
   if (uFade > 0.0) {
     vec2 edge = min(vPoint, uResolution - vPoint) / (uFade * 0.4 * min(uResolution.x, uResolution.y));
@@ -102,6 +128,9 @@ interface DotGridProps {
   gap?: number;
   baseColor?: string;
   activeColor?: string;
+  /** 2 to 5 colours for the dots near the cursor, spread by paletteMode. Without it, activeColor. */
+  activePalette?: string[];
+  paletteMode?: 'heat' | 'ring' | 'sweep';
   proximity?: number;
   strength?: number;
   bounce?: number;
@@ -160,6 +189,8 @@ const DotGrid = ({
   gap = 18,
   baseColor = '#3a3446',
   activeColor = '#ffffff',
+  activePalette,
+  paletteMode = 'heat',
   proximity = 140,
   strength = 1,
   bounce = 0.6,
@@ -188,6 +219,8 @@ const DotGrid = ({
     gap,
     baseColor,
     activeColor,
+    activePalette,
+    paletteMode,
     proximity,
     strength,
     bounce,
@@ -231,6 +264,10 @@ const DotGrid = ({
       'uGlow',
       'uBase',
       'uActive',
+      'uPal',
+      'uPalCount',
+      'uPalMode',
+      'uPointer',
       'uOpacity',
       'uFade',
       'uShape'
@@ -510,6 +547,15 @@ const DotGrid = ({
       gl.uniform1f(uniforms.uGlow, Math.max(0, s.glow));
       gl.uniform3f(uniforms.uBase, base[0], base[1], base[2]);
       gl.uniform3f(uniforms.uActive, accent[0], accent[1], accent[2]);
+      // the palette: a ring closes on its first colour so the wheel has no seam
+      const colours = (s.activePalette ?? []).slice(0, 5);
+      if (s.paletteMode === 'ring' && colours.length >= 2) colours.push(colours[0]);
+      const pal = new Float32Array(18);
+      colours.forEach((c, k) => pal.set(toRgb(c), k * 3));
+      gl.uniform3fv(uniforms.uPal, pal);
+      gl.uniform1i(uniforms.uPalCount, colours.length >= 2 ? colours.length : 0);
+      gl.uniform1i(uniforms.uPalMode, s.paletteMode === 'ring' ? 1 : s.paletteMode === 'sweep' ? 2 : 0);
+      gl.uniform2f(uniforms.uPointer, pointer.x, pointer.y);
       gl.uniform1f(uniforms.uOpacity, Math.min(1, Math.max(0, s.opacity)));
       gl.uniform1f(uniforms.uFade, Math.min(1, Math.max(0, s.fade)));
       gl.uniform1i(uniforms.uShape, s.shape === 'square' ? 1 : 0);
@@ -667,7 +713,7 @@ const DotGrid = ({
 
   useEffect(() => {
     engineRef.current?.refresh();
-  }, [baseColor, activeColor, swell, stretch, glow, shape, fade, opacity, paused, proximity, mouseInteraction]);
+  }, [baseColor, activeColor, activePalette?.join(','), paletteMode, swell, stretch, glow, shape, fade, opacity, paused, proximity, mouseInteraction]);
 
   return (
     <div className={`relative h-full w-full ${className}`.trim()} style={style}>
