@@ -3,6 +3,10 @@ import { Image } from 'astro:assets';
 import mascot from '../assets/mascot.webp';
 import DotGrid from './react/DotGrid';
 
+// The dots near the cursor take the mascot's colours by where they are on the page: cold on the left
+// (cube, grape), warm on the right (ember, sun).
+const sweep = ['#3d3ba6', '#c163e5', '#fd7932', '#ffc21a'];
+
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const repo = 'https://github.com/sergo3030/socker';
 const letters = ['S', 'O', 'C', 'K', 'E', 'R'];
@@ -34,6 +38,8 @@ const display: Record<number, string> = { 2: 'inline-flex', 4: 'hidden tags4:inl
   <div class="absolute inset-0 -z-10" aria-hidden="true">
     <DotGrid
       client:idle
+      activePalette={sweep}
+      paletteMode="sweep"
       dotSize={3}
       gap={22}
       baseColor="#c9c5b9"
