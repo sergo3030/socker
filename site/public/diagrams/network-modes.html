@@ -567,7 +567,7 @@ var order = ['bridge', 'host', 'none'];
 var KIND_ORDER = ['stay', 'cross', 'leave', 'reply', 'block'];
 var KW = {stay: 'stays in its network', cross: 'between containers', leave: 'leaves the host',
   reply: 'a reply, back into the host', block: 'blocked'};
-var mode = 'bridge', step = 1, playing = false, timerAnim = null, held = false;
+var mode = 'bridge', step = 1, playing = false, timerAnim = null;
 var $ = function (id) { return document.getElementById(id); };
 var fig = $('fig'), stage = $('stage'), tabs = $('tabs'), panel = $('panel'), list = $('steps'), timerEl = $('timer'), live = $('live');
 var reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -761,24 +761,32 @@ function show(n, user) {
 /* ---------- autoplay: stopped until the play button; a step lasts 2.5 s plus 0.3 s a word, at least 5 s ---------- */
 var IC_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
 var IC_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.5" width="3.6" height="13" rx="1"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1"/></svg>';
+/* A hold pauses the step's time and keeps its progress: the pointer in the picture, the caption, the controls or the
+   legend (counted per area), visible keyboard focus in one of them, or a hidden page. Pressing play drops the pointer's
+   hold until it next enters an area, so the step starts at once. */
+var holdAreas = [fig, $('cap'), document.querySelector('.nav'), $('legend')], pointerIn = [], keyFocus = false;
+function heldNow() { return pointerIn.length > 0 || keyFocus || document.hidden; }
+function syncTimer() { if (timerAnim) { if (playing && !heldNow()) { timerAnim.play(); } else { timerAnim.pause(); } } }
 function stopTimer() { if (timerAnim) { timerAnim.cancel(); timerAnim = null; } timerEl.style.transform = 'scaleX(0)'; }
-function startTimer() {
+function startTimer() {                                     // a new step or tab: its full time, paused if held
   stopTimer();
-  if (!playing || held || !timerEl.animate) { return; }      // reduced motion still steps when the viewer presses play
+  if (!playing || !timerEl.animate) { return; }      // reduced motion still steps when the viewer presses play
   timerAnim = timerEl.animate([{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: stepMs(), easing: 'linear', fill: 'forwards'});
   timerAnim.onfinish = function () { timerAnim = null; show(step % N() + 1, undefined); startTimer(); };
+  syncTimer();
 }
-function play() { playing = true; $('pp').setAttribute('aria-label', 'Pause'); $('pp').innerHTML = IC_PAUSE; startTimer(); }
-function pause() { playing = false; $('pp').setAttribute('aria-label', 'Play'); $('pp').innerHTML = IC_PLAY; stopTimer(); }
+function play() { playing = true; pointerIn = []; $('pp').setAttribute('aria-label', 'Pause'); $('pp').innerHTML = IC_PAUSE; if (timerAnim) { syncTimer(); } else { startTimer(); } }
+function pause() { playing = false; $('pp').setAttribute('aria-label', 'Play'); $('pp').innerHTML = IC_PLAY; syncTimer(); }
 $('pp').onclick = function () { if (playing) { pause(); } else { play(); } };
-function hold(on) { held = on; if (!playing) { return; } if (on) { stopTimer(); } else { startTimer(); } }
-[fig, $('cap'), document.querySelector('.nav'), $('legend')].forEach(function (e) {
-  e.addEventListener('pointerenter', function () { hold(true); });
-  e.addEventListener('pointerleave', function () { hold(false); });
-  e.addEventListener('focusin', function () { hold(true); });
-  e.addEventListener('focusout', function () { hold(false); });
+holdAreas.forEach(function (e) {
+  e.addEventListener('pointerenter', function () { if (pointerIn.indexOf(e) < 0) { pointerIn.push(e); } syncTimer(); });
+  e.addEventListener('pointerleave', function () { var i = pointerIn.indexOf(e); if (i > -1) { pointerIn.splice(i, 1); } syncTimer(); });
+  e.addEventListener('focusin', function (ev) { keyFocus = ev.target.matches(':focus-visible'); syncTimer(); });
+  e.addEventListener('focusout', function (ev) {
+    if (!holdAreas.some(function (a) { return a.contains(ev.relatedTarget); })) { keyFocus = false; syncTimer(); }
+  });
 });
-document.addEventListener('visibilitychange', function () { if (document.hidden) { stopTimer(); } else if (playing && !held) { startTimer(); } });
+document.addEventListener('visibilitychange', syncTimer);
 
 /* ---------- start ---------- */
 if (qs.get('static') === '1') { document.documentElement.classList.add('static'); }
