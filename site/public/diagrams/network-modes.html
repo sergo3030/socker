@@ -152,7 +152,7 @@
 .k .pkr { fill: #fff; stroke: var(--ink); stroke-width: 1; }
 .k .pkc { fill: var(--kc); }
 .k .pkg { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; vector-effect: none; }
-.k .k-stay { --kc: #0b7d6e; } .k .k-cross { --kc: #1f6fb2; } .k .k-leave, .k .k-reply { --kc: #1d1b52; } .k .k-block { --kc: #c0262d; }
+.k .k-stay { --kc: #0b7d6e; } .k .k-cross { --kc: #1f6fb2; } .k .k-leave, .k .k-reply { --kc: #1d1b52; } .k .k-block { --kc: #c0262d; } .k .k-enter { --kc: #b4470f; }
 
 /* outcome plates (limits): ember with an ink glyph (ink on ember 6.0:1) */
 .k .ocp { fill: var(--ember); stroke: var(--ink); stroke-width: 1.25; }
@@ -563,11 +563,12 @@ var modes={
 var PKI={"stay": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-stay\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M17.5 8.2A6.6 6.6 0 1 0 18.6 12.8M18.4 4.6v4h-4\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>", "cross": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-cross\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M12 4.5v15M4.5 12h12.5M14 8.6l3.4 3.4L14 15.4\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>", "leave": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-leave\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M13 5h6v6M19 5l-8.5 8.5M17 14.5V19H5V7h4.5\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>", "reply": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-reply\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M19 5l-8 8M11 7.5V13h5.5M17 14.5V19H5V7h4.5\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>", "block": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-block\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M7 12h10\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>"};
 /* Behaviour layer of the live "Container network modes" diagram: tabs, steps, autoplay, pins, packet chips, the
    caption and its live region. The scenes carry their steps as data attributes (scenes.py explains them). */
-var order = ['bridge', 'host', 'none'];
-var KIND_ORDER = ['stay', 'cross', 'leave', 'reply', 'block'];
-var KW = {stay: 'stays in its network', cross: 'between containers', leave: 'leaves the host',
+var order = Object.keys(modes);                 // the tabs, in the order steps.js lists them
+function tabName(m) { return typeof TABS !== 'undefined' && TABS[m] ? TABS[m] : '--net ' + m; }
+var KIND_ORDER = ['stay', 'cross', 'enter', 'leave', 'reply', 'block'];
+var KW = {stay: 'stays in its network', cross: 'between containers', enter: 'a new connection from outside', leave: 'leaves the host',
   reply: 'a reply, back into the host', block: 'blocked'};
-var mode = 'bridge', step = 1, playing = false, timerAnim = null;
+var mode = order[0], step = 1, playing = false, timerAnim = null;
 var $ = function (id) { return document.getElementById(id); };
 var fig = $('fig'), stage = $('stage'), tabs = $('tabs'), panel = $('panel'), list = $('steps'), timerEl = $('timer'), live = $('live');
 var reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -633,13 +634,20 @@ function wirePins() {
   document.addEventListener('click', function () { Object.keys(pinState).forEach(function (q) { if (pinState[q].stick) { pinState[q].stick = false; refreshPin(q); } }); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closePins(false); } });      // closes hover and focus labels too (WCAG 1.4.13)
 }
+/* a label's words as it shows them: parts that are off are skipped at any depth, and the header's parts and a screen's
+   rows and the overview table's cells are kept apart by a space */
+function labelText(n) {
+  if (n.nodeType === 3) { return n.textContent; }
+  if (n.nodeType !== 1 || (n.classList.contains('part') && !n.classList.contains('on'))) { return ''; }
+  return [].map.call(n.childNodes, labelText).join(n.matches('.plab, .sh, .sb, .srow, .st') ? ' ' : '');
+}
 function syncPins() {
   fig.querySelectorAll('.pin').forEach(function (b) {
     var vis = b.closest('[data-scene]').classList.contains('act') && b.classList.contains('on');
     b.tabIndex = vis ? 0 : -1;
     b.setAttribute('aria-hidden', vis ? 'false' : 'true');
-    var lab = fig.querySelector('.plab[data-pin="' + b.dataset.pin + '"]');      // the accessible name follows the label: eth0, then eth0 10.0.0.2
-    if (lab) { b.setAttribute('aria-label', [].filter.call(lab.childNodes, function (n) { return n.nodeType === 3 || !n.classList.contains('part') || n.classList.contains('on'); }).map(function (n) { return n.textContent; }).join(' ')); }
+    var lab = b.closest('.ovl').querySelector('.plab[data-pin="' + b.dataset.pin + '"]');      // its own tab's label: pin ids repeat across tabs
+    if (lab) { b.setAttribute('aria-label', labelText(lab).replace(/\s+/g, ' ').trim()); }     // eth0, then eth0 10.0.0.2
   });
 }
 
@@ -673,7 +681,7 @@ order.forEach(function (m) {
   var b = document.createElement('button');
   b.className = 'tab'; b.type = 'button'; b.id = 'tab-' + m;
   b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'panel');
-  b.textContent = '--net ' + m;
+  b.textContent = tabName(m);
   b.onclick = function () { setMode(m, true); };
   b.onkeydown = function (e) {
     var k = order.indexOf(mode), j = -1;
@@ -718,14 +726,14 @@ function setMode(m, user) {
   panel.setAttribute('aria-labelledby', 'tab-' + m);
   buildSteps();
   show(1, false);
-  if (user) { live.textContent = '--net ' + m + '. ' + stepText(); startTimer(); }
+  if (user) { live.textContent = tabName(m) + '. ' + stepText(); startTimer(); }
 }
 function stepText() { var s = modes[mode].steps[step - 1]; return 'Step ' + step + ' of ' + N() + ': ' + s.t + '. ' + s.d.replace(/<[^>]+>/g, ''); }
 var capBusy = null;
 function writeCaption(animate) {
   var s = modes[mode].steps[step - 1], n = step;
   var h = $('ct'), d = $('cd');
-  var apply = function () { $('ck').textContent = '--net ' + mode + ' · ' + n + ' / ' + N() + ' · ' + s.n; h.textContent = s.t; d.innerHTML = s.d; };
+  var apply = function () { $('ck').textContent = tabName(mode) + ' · ' + n + ' / ' + N() + ' · ' + s.n; h.textContent = s.t; d.innerHTML = s.d; };
   if (!animate || reduce || !h.animate || document.documentElement.classList.contains('static')) { apply(); return; }
   [h, d].forEach(function (e) { e.animate([{opacity: 1}, {opacity: 0, transform: 'translateY(-4px)'}], {duration: 110, easing: 'ease-in', fill: 'forwards'}); });
   clearTimeout(capBusy);
@@ -791,7 +799,7 @@ document.addEventListener('visibilitychange', syncTimer);
 /* ---------- start ---------- */
 if (qs.get('static') === '1') { document.documentElement.classList.add('static'); }
 wirePins();
-var startMode = order.indexOf(qs.get('mode')) > -1 ? qs.get('mode') : 'bridge';
+var startMode = order.indexOf(qs.get('mode')) > -1 ? qs.get('mode') : order[0];
 setMode(startMode, false);
 var startStep = Math.max(1, parseInt(qs.get('step') || '1', 10) || 1);
 if (startStep > 1) { show(Math.min(startStep, N()), false); }
