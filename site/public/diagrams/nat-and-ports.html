@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="How a socker container on the bridge reaches out through NAT, and how a published port lets traffic in, step by step.">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<style>.home{margin:0 0 6px}.home a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:500;font-size:15px;color:#1d1b52;text-decoration:none;text-underline-offset:4px}.home a:hover{text-decoration:underline}.home a:focus-visible{outline:3px solid #3d3ba6;outline-offset:2px;border-radius:4px}</style>
 <title>NAT and published ports · socker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -696,6 +697,7 @@ body { -webkit-font-smoothing: antialiased; }
 <body>
 <main class="k live">
 <header>
+<nav class="home" aria-label="Site"><a href="../#diagrams"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>Back to socker</a></nav>
 <p class="kicker">socker · diagram</p>
 <h1>NAT and published ports</h1>
 <p class="lede">How a container's packets cross the host's netfilter hooks with <code>socker run --net bridge</code>, step by step, with the function that adds each rule.</p>

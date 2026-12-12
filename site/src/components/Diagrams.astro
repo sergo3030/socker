@@ -3,6 +3,7 @@ import { Image } from 'astro:assets';
 import networkModes from '../assets/diagrams/network-modes.png';
 import natPorts from '../assets/diagrams/nat-and-ports.png';
 import runMap from '../assets/diagrams/run-map.png';
+import namespaces from '../assets/diagrams/namespaces.png';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
@@ -21,6 +22,13 @@ const cards = [
     title: 'NAT and published ports',
     text: 'How a container on the bridge reaches the outside, and how <code>-p</code> lets traffic in.',
     meta: ['way out', 'way in'],
+  },
+  {
+    href: `${base}/diagrams/namespaces.html`,
+    img: namespaces,
+    title: 'Namespaces',
+    text: 'How <code>socker run</code> puts a container in new namespaces with <code>unshare</code>, and how <code>socker exec</code> joins them with <code>nsenter</code>.',
+    meta: ['run', 'exec'],
   },
   {
     href: `${base}/diagrams/run-map.html`,
@@ -46,7 +54,7 @@ const cards = [
       </p>
     </div>
 
-    <ul class="mt-14 grid grid-cols-1 gap-6 md:mt-20 md:grid-cols-3">
+    <ul class="mt-14 grid grid-cols-1 gap-6 md:mt-20 md:grid-cols-2">
       {
         cards.map((c) => (
           <li data-card>
@@ -58,7 +66,7 @@ const cards = [
                 <Image
                   src={c.img}
                   widths={[480, 800, 1200]}
-                  sizes="(max-width: 768px) 92vw, 410px"
+                  sizes="(max-width: 768px) 92vw, 630px"
                   alt=""
                   loading="lazy"
                   class="h-auto w-full transition-transform duration-500 ease-(--ease-out-soft) group-hover:scale-[1.03]"

@@ -68,8 +68,16 @@ local_targets() {
     grep -Eq '<title>[^<]+</title>' "$page" || bad+=("$(basename "$page"): no title")
     grep -Eq '<meta name="viewport"' "$page" || bad+=("$(basename "$page"): no viewport")
   done
-  [ "$count" -ge 3 ]   # network modes, NAT and ports, the run map
+  [ "$count" -ge 4 ]   # network modes, NAT and ports, namespaces, the run map
   [ "${#bad[@]}" -eq 0 ] || { printf '%s\n' "${bad[@]}"; false; }
+}
+
+@test "every diagram links back to the landing page's diagrams" {
+  local page bad=()
+  for page in "$DIAGRAMS"/*.html; do
+    grep -q '<a href="\.\./#diagrams">' "$page" || bad+=("$(basename "$page")")
+  done
+  [ "${#bad[@]}" -eq 0 ] || { printf 'no way back: %s\n' "${bad[@]}"; false; }
 }
 
 @test "the diagrams load nothing from the web but their fonts" {
