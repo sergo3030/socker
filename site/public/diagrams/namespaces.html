@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="How socker run puts a container's first process in new namespaces with unshare, and how socker exec joins them with nsenter, step by step.">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<style>.home{margin:0 0 6px}.home a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:500;font-size:15px;color:#1d1b52;text-decoration:none;text-underline-offset:4px}.home a:hover{text-decoration:underline}.home a:focus-visible{outline:3px solid #3d3ba6;outline-offset:2px;border-radius:4px}</style>
+<title>Namespaces · socker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Style A, refined line art (chosen 2026-12-04): one 1.5 navy line, white tops, two pale sides, details as lines.
+   Colour only where it carries a meaning: a lit part, a role's enclosure tint, a moving marker, an outcome.
+   Role colours as on the site: cube namespaces, grape writable layer, sun root, ember limits, ink network. */
+.k {
+  --ink: #1d1b52; --ink-2: #4f4d6b; --cube: #3d3ba6; --grape: #c163e5; --sun: #ffcf1e; --ember: #fd7932;
+  --pale-l: #f1f0f6; --pale-r: #e2e0ec;
+}
+.k polygon, .k path.fl, .k ellipse.ft { stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
+.k .fl { fill: var(--l, var(--pale-l)); }
+.k .fr { fill: var(--r, var(--pale-r)); }
+.k .ft { fill: var(--t, #fff); }
+.k .host { --t: #fbfaf7; --l: #e8e5da; --r: #d9d5c8; }
+.k .bevel { fill: none; stroke: #d9d6cc; stroke-width: 1.25; }
+.k .shadow { fill: rgb(29 27 82 / 0.07); stroke: none; }
+.k .gdot { fill: #c4c0b3; }
+/* The platform as a circuit board (picked 2026-12-08, PCB option 3): the platform's own warm greys (top #fbfaf7,
+   sides #e8e5da and #d9d5c8, bevel #d9d6cc), no navy ink and no colour: a texture, not a part of the story. */
+.k .pcb polygon { stroke: #cdc7b6; stroke-width: 0.8; }
+.k .pcb .pcb-band { stroke: none; }
+.k .pcb .pcb-band.l { fill: #dedacd; }
+.k .pcb .pcb-band.r { fill: #cdc8b9; }
+.k .pcb-layer { fill: none; stroke: #cbc5b3; stroke-width: 0.9; }
+.k .pcb-trace { fill: none; stroke: #d9d4c6; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.k .pcb-via { fill: #fbfaf7; stroke: #d0cabb; stroke-width: 1.2; }
+.k .pcb-pad { fill: #f1eee6; stroke: #d3cebf; stroke-width: 1; }
+.k .pcb-hole { fill: #e4dfd2; stroke: #cbc5b4; stroke-width: 1; }
+.k .pcb-wall { fill: #cfc8b6; stroke: none; }
+.k .pcb .pcb-pin { fill: #e7e3d8; stroke: none; }
+.k .pcb-body { --t: #f1eee7; --l: #e3dfd3; --r: #d4cfc2; }
+.k .pcb-cap { --t: #ebe8e1; --l: #dbd7cd; --r: #cbc6ba; }
+.k .pcb-dot { fill: #d3cec0; }
+
+/* enclosures */
+.k .glass { fill: rgb(61 59 166 / 0.04); stroke: var(--cube); stroke-opacity: 0.75; }
+.k .glass.back { stroke: none; fill: rgb(61 59 166 / 0.03); }
+.k .glass.top { fill: rgb(61 59 166 / 0.06); }
+.k .scope { fill: rgb(253 121 50 / 0.1); stroke: #c9531a; stroke-opacity: 0.85; }
+.k .scope.back { stroke: none; fill: rgb(253 121 50 / 0.06); }
+/* edges of see-through objects (draw.py edge): solid where nothing covers them, dashed only where glass does */
+.k line.edge { stroke-width: 1.5; stroke-linecap: round; }
+.k line.edge.hidden { stroke-dasharray: 5 5; stroke-opacity: 0.5; }
+.k .scope.floor { fill: rgb(253 121 50 / 0.07); stroke: none; }
+
+/* the network namespace, in ink (network role): a raised deck with a low rim (chosen 2026-12-04).
+   .netcase is the rejected option 2 (an outer glass case), kept only so netns-trial.html still renders as it was shown. */
+.k .deck { --t: #e9e8f3; --l: #d6d4e5; --r: #c6c4d9; }
+.k .rim { fill: rgb(29 27 82 / 0.06); stroke: var(--ink); stroke-opacity: 0.8; }
+.k .rim.back { stroke: none; fill: rgb(29 27 82 / 0.04); }
+.k .netcase .glass { fill: rgb(29 27 82 / 0.03); stroke: var(--ink); stroke-opacity: 0.8; }
+.k .netcase .glass.back { stroke: none; fill: rgb(29 27 82 / 0.025); }
+.k .netcase .glass.top { fill: rgb(29 27 82 / 0.045); }
+.k .netwall .ring { stroke: var(--ink); }
+/* shadows as one layer: drawn opaque, faded as a whole, so overlaps never get darker (diagram guide, section 6) */
+.k .shade { opacity: 0.07; }
+.k .shade .shadow { fill: rgb(29 27 82); }
+
+/* float-trial.html only (2026-12-04): plates hovering over the host, from the owner's video. The thin lines in the
+   gap, a bevel on a hovering deck, and option B's namespace level, a plate in cube. */
+.k .drop { fill: none; stroke: #8a88a6; stroke-width: 1.25; stroke-linecap: round; }
+.k .deck .bevel { stroke: #c4c2d8; }
+.k .nslevel { --t: #ecebfa; --l: #d9d8f2; --r: #c7c5ea; }
+.k .nslevel polygon { stroke: var(--cube); }
+.k .nslevel .bevel { stroke: #bdbbe6; }
+
+/* deck-trial.html only (2026-12-04): deck forms and patterns, and layer options. A prism's sides are fills only and
+   its edges are drawn as lines (.ol), so a rounded corner shows no seams. */
+.k polygon.flat { stroke: none; }
+.k .ol { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.k .trace { fill: none; stroke: #8f8db0; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.k .via { fill: #fff; stroke: #8a88a6; stroke-width: 1.25; }
+.k .vent { stroke: #8a88a6; stroke-width: 2.6; stroke-linecap: round; }
+.k .gridline { stroke: #c9c7dc; stroke-width: 1; }
+.k .film polygon { fill: rgb(193 99 229 / 0.1); stroke: #9241b3; stroke-opacity: 0.9; }
+.k .film polygon.ft { fill: rgb(193 99 229 / 0.14); }
+
+/* the nftables gate (chosen 2026-12-04): ball tops, the open door's rule rows and handle */
+.k .ball { fill: #fff; stroke: var(--ink); stroke-width: 1.5; }
+.k .rule { stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; }
+.k .handle { stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; }
+/* gate-trial.html only: option B's ring, and the old gate's faint rule lines */
+.k .gate-ring .ring { stroke: var(--ink); }
+.k .old-rule { stroke: var(--ink); stroke-width: 1.25; stroke-linecap: round; }
+
+/* the floor path (step 4): where packets go with no cable, a flat pale strip with ink arrows */
+/* the container (step 4, round 2): its own object, tinted in cube, the namespaces' colour */
+.k .ctr { --t: #fbfbfe; --l: #e8e7f6; --r: #d5d3ee; }
+.k .clid { --t: #cfcdf1; --l: #b6b4e4; --r: #a19fd8; }
+.k .chip { --t: #fff; }
+.k .cpanel, .k .croof { fill: none; stroke: var(--ink); stroke-width: 1.25; stroke-linejoin: round; }
+.k .croof { stroke: #b9b7d6; }
+.k .crib { stroke: #7d7bab; stroke-width: 1.25; stroke-linecap: round; }
+.k .cbar { stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; }
+.k .cdie { fill: var(--cube); stroke: var(--ink); stroke-width: 1.25; }
+.k .cdot { fill: #fff; }
+.k .route .path { fill: rgb(29 27 82 / 0.13); stroke: none; }
+.k .route .chev { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* details */
+.k .panel, .k .collar { fill: #fff; }
+.k .jack, .k .port { fill: var(--ink); stroke-width: 1; }
+/* a socket with depth (owner's pick, round 11; draw.hole): the dark back wall, the lit floor, the near side wall */
+.k .hole .hole-back { fill: var(--ink); stroke: none; }
+.k .hole .hole-floor { fill: #6b6994; stroke: none; }
+.k .hole .hole-side { fill: #3d3b72; stroke: none; }
+.k .hole .hole-rim { fill: none; stroke: var(--ink); stroke-width: 1; }
+/* a cable in two tones (owner's pick, round 11; scenes.tube): the core in the plugs' darker face, a white lit half,
+   the shade on the lower side of every run and carried down a drop on the same side, so cables mirror */
+.k .two-tone .pipe-i { stroke: #dddbea; }
+.k .cband { fill: none; stroke: #fff; stroke-linecap: round; stroke-linejoin: round; vector-effect: none; }
+.k .slot { fill: var(--pale-r); stroke-width: 1.25; }
+/* a light (owner's pick, round 10): a hologram, green as the none barrier's is red. Off, only its emitter, a pale
+   lens in a dark rim (draw.led) or a slot in an upright face (draw.led_y). Lit, the lens glows and a column of light
+   rises from it, fading upward; in a slot a green slit glows. The column, not the colour alone, says "on". */
+.k .led .hl-rim { fill: var(--ink); stroke: none; }
+.k .led .hl-lens { fill: #c9d0dc; stroke: none; }
+.k .led.lit .hl-lens { fill: #2fd877; filter: drop-shadow(0 0 2.5px rgb(47 216 119 / 0.95)); }
+.k .led .hl-core { fill: #eafff2; stroke: none; }
+.k .led .hl-fill { stroke: none; }
+.k .led .hl-edge { fill: none; stroke-width: 1; stroke-linejoin: round; }
+.k .led .hl-scan { fill: none; stroke: #2fd877; stroke-opacity: 0.4; stroke-width: 0.9; }
+.k .led .hl-slit { fill: none; stroke: #2fd877; stroke-width: 1.6; stroke-linecap: round; filter: drop-shadow(0 0 2px rgb(47 216 119 / 0.95)); }
+.k .led .hl-slit-off { fill: none; stroke: #c9d0dc; stroke-width: 1.2; stroke-linecap: round; }
+/* a process (draw.terminal, owner's pick 2026-12-05): its screen on a sloping face, dark in a light bezel, the prompt
+   white on it, a glare strip; vents on its side */
+.k .bezel { fill: #dcdaea; }
+.k .scr { fill: var(--ink); }
+.k .mark.scrm { stroke: #fff; }
+.k .glare { fill: #fff; fill-opacity: 0.2; stroke: none; }
+.k .vent { stroke: var(--ink-2); stroke-width: 2; stroke-linecap: round; }
+.k .slope { --l: #e9e8f3; }
+.k .mark { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.k .track { fill: var(--pale-r); stroke-width: 1.25; }
+.k .track.on { fill: #4b498c; }
+.k .rowline { stroke: var(--ink); stroke-width: 1.25; stroke-linecap: round; }
+.k .rowline { stroke: #8a88a6; }
+.k .detached polygon { fill: none; stroke-dasharray: 6 5; stroke-opacity: 0.55; }
+
+/* files */
+.k .file .sheet { fill: #fff; }
+.k .file .fold { fill: var(--pale-r); stroke-width: 1.25; }
+.k .file .txt { stroke: #8a88a6; stroke-width: 1.4; stroke-linecap: round; }
+.k .file.copied .sheet { fill: var(--grape); }
+.k .file.copied .fold { fill: #a94fcc; }
+.k .file.copied .txt { stroke: var(--ink); }
+.k .file.whiteout .sheet { fill: none; stroke-dasharray: 5 4; }
+.k .file.whiteout .x { stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; }
+
+/* lines */
+.k .pipe-o { stroke: var(--ink); stroke-width: 12; }
+.k .pipe-i { stroke: #fff; stroke-width: 8; }
+.k .ring { fill: none; stroke: var(--cube); stroke-width: 2.25; stroke-linecap: round; }
+.k .lead line, .k .lead polyline, .k .string line { stroke: var(--ink); stroke-width: 1.25; fill: none; }
+.k .lead circle, .k .string circle { fill: var(--ink); }
+
+/* moving markers: one colour, one glyph, one meaning each */
+.k .pkr { fill: #fff; stroke: var(--ink); stroke-width: 1; }
+.k .pkc { fill: var(--kc); }
+.k .pkg { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; vector-effect: none; }
+.k .k-stay { --kc: #0b7d6e; } .k .k-cross { --kc: #1f6fb2; } .k .k-leave, .k .k-reply { --kc: #1d1b52; } .k .k-block { --kc: #c0262d; } .k .k-enter { --kc: #b4470f; }
+
+/* outcome plates (limits): ember with an ink glyph (ink on ember 6.0:1) */
+.k .ocp { fill: var(--ember); stroke: var(--ink); stroke-width: 1.25; }
+.k .ocg { fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; vector-effect: none; }
+
+.k .pinring { fill: #fff; stroke: var(--ink); stroke-width: 1.5; }
+.k .pindot { fill: var(--ink); }
+
+/* states: shown is the default; lit takes the role colour; dimmed is 30%; hover and focus lift and outline in navy */
+.k .st-lit.r-cube .glass { fill: rgb(61 59 166 / 0.1); stroke-width: 2; stroke-opacity: 1; }
+.k .st-lit.r-cube line.edge.hidden { stroke-opacity: 0.7; }
+.k .st-lit.r-grape .rp { --t: #c163e5; --l: #a94fcc; --r: #9241b3; }
+.k .st-lit.r-sun .rp { --t: #ffcf1e; --l: #f0b400; --r: #d79e00; }
+.k .st-lit.r-ember .rp { --t: #fd7932; --l: #e8661f; --r: #c9531a; }
+.k .st-lit.r-ember .rp .track { fill: #ffd7c2; }
+.k .st-lit.r-ember .rp .bar { --t: var(--ink); --l: var(--ink); --r: var(--ink); }
+.k .st-lit.r-ink .rp { --t: #4b498c; --l: #2f2d6e; --r: #24225e; }
+.k .st-lit.r-ink .rp .port { fill: #fff; }
+.k .st-lit.r-ink .rp .led .hl-lens { fill: var(--sun); }
+.k .st-dimmed { opacity: 0.3; }
+.k .sil { fill: none; stroke: none; }
+.k .st-hover .lift { transform: translateY(-7px); }
+.k .st-hover .sil { stroke: var(--ink); stroke-width: 2.25; stroke-dasharray: none; }
+
+/* HTML overlays: the site's type at fixed sizes */
+.k .ov.name { font-family: "Geist Mono", monospace; font-weight: 500; font-size: 13px; line-height: 1; border-radius: 999px; padding: 6px 11px; background: var(--ink); color: #fff; }
+.k .ov.step { font-size: 14px; font-weight: 500; line-height: 1.2; background: #fff; border: 1.5px solid var(--ink); border-radius: 8px; padding: 5px 10px; color: var(--ink); }
+.k .ov.tag { font-family: "Geist Mono", monospace; font-weight: 500; font-size: 14px; line-height: 1; background: #fff; border: 1.5px solid var(--ink); border-radius: 6px; padding: 6px 10px 6px 24px; color: var(--ink); }
+.k .ov.tag::before { content: ""; position: absolute; left: 8px; top: 50%; width: 7px; height: 7px; margin-top: -5px; border-radius: 50%; border: 1.5px solid var(--ink); background: #efeee9; }
+.k .ov.badges { width: max-content; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 200px; white-space: normal; }
+.k .bd { font-family: "Geist Mono", monospace; font-size: 12.5px; font-weight: 500; line-height: 1; color: var(--cube); background: #fff; border: 1.5px solid var(--cube); border-radius: 5px; padding: 4px 7px; }
+.k .ov.badges.b3 { max-width: 140px; }
+.k .bd.ink { color: var(--ink); border-color: var(--ink); }
+.k .ov.pid { display: inline-flex; font-family: "Geist Mono", monospace; font-size: 13px; font-weight: 500; line-height: 1; border: 1.5px solid var(--ink); border-radius: 6px; overflow: hidden; background: #fff; color: var(--ink); }
+.k .ov.pid .in { background: var(--ink); color: #fff; padding: 6px 9px; }
+.k .ov.pid .out { padding: 6px 9px; }
+.k .ov.note { font-size: 14px; color: var(--ink-2); white-space: normal; width: max-content; max-width: 210px; line-height: 1.3; }
+.k .ov.note b { color: var(--ink); font-weight: 600; margin-right: 4px; }
+.k .ov.state { font-size: 13px; color: var(--ink-2); }
+.k .ov.tip { white-space: normal; width: 230px; background: #fff; border: 1.5px solid var(--ink); border-radius: 10px; padding: 9px 12px; box-shadow: 0 6px 18px rgb(29 27 82 / 0.12); color: var(--ink); font-size: 13.5px; line-height: 1.4; }
+.k .ov.tip b { display: block; margin-bottom: 3px; }
+.k .ov.tip b code { font-size: 13px; }
+.k .ov.tip span { color: var(--ink-2); }
+.k code { background: #ecebf4; border-radius: 4px; padding: 1px 5px; color: var(--ink); }
+.k .ov.name code, .k .ov.tip b code { background: none; padding: 0; }
+
+.k .chip { display: inline-block; font-family: "Geist Mono", monospace; font-size: 13px; font-weight: 500; line-height: 1; border-radius: 999px; padding: 7px 12px; }
+.k .chip.sm { font-size: 12.5px; padding: 3px 8px; }
+.k .r-cube.chip { background: var(--cube); color: #fff; }
+.k .r-grape.chip { background: var(--grape); color: var(--ink); }
+.k .r-sun.chip { background: var(--sun); color: var(--ink); }
+.k .r-ember.chip { background: var(--ember); color: var(--ink); }
+.k .r-ink.chip { background: var(--ink); color: #fff; }
+
+.k .legchip { background: #fff; border: 1px solid #d9d6cc; border-radius: 999px; color: var(--ink); }
+.k .ctl button { border: 1.5px solid var(--ink); background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 500; color: var(--ink); }
+.k .ctl .tabs { gap: 0; border: 1.5px solid var(--ink); border-radius: 999px; padding: 3px; align-self: flex-start; background: #fff; }
+.k .ctl .tabs button { border: 0; padding: 6px 16px; }
+.k .ctl .tabs button[aria-selected="true"] { background: var(--ink); color: #fff; }
+.k .ctl .step { width: 36px; height: 36px; padding: 0; font-family: "Geist Mono", monospace; }
+.k .ctl .step.all { width: auto; padding: 0 12px; }
+.k .ctl .step[aria-current] { background: var(--ink); color: #fff; }
+.k .ctl .play { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; background: var(--ink); }
+.k .ctl .play path { fill: #fff; }
+.k .ctl .caption { font-size: 15px; line-height: 1.45; color: var(--ink-2); max-width: 34em; }
+.k .ctl .caption b { color: var(--ink); font-weight: 600; margin-right: 6px; }
+
+/* Page layer of the live "Container network modes" diagram. The drawing's look is the kit's look.css (included
+   before this file by build.py); this file is the page around it, the step states and the motion.
+   Site tokens: canvas #efeee9, surface #f8f7f3, line #d9d6cc, ink #1d1b52, ink-2 #4f4d6b, cube #3d3ba6. */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+html, body { margin: 0; background: #efeee9; }
+body { -webkit-font-smoothing: antialiased; }
+.live { --ease: cubic-bezier(0.16, 1, 0.3, 1); --ease-out: cubic-bezier(0.22, 1, 0.36, 1); --line: #d9d6cc; --surface: #f8f7f3;
+  max-width: 920px; margin: 0 auto; padding: 40px max(20px, env(safe-area-inset-right)) 56px max(20px, env(safe-area-inset-left));
+  font-family: "Geist", ui-sans-serif, system-ui, sans-serif; color: var(--ink); }
+.live :focus-visible { outline: 3px solid var(--cube); outline-offset: 2px; }
+.live button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+
+/* header, in the site's type */
+.kicker { margin: 0; font: 500 13px/1 "Geist Mono", monospace; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
+.live h1 { margin: 14px 0 0; font-size: clamp(32px, 6vw, 48px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
+.lede { margin: 14px 0 28px; max-width: 60ch; font-size: 18px; line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
+.live code { font-family: "Geist Mono", monospace; font-size: 0.9em; }
+
+/* mode tabs (catalogue: one ink-bordered pill, the selected tab in ink); equal columns and a sliding thumb, so
+   nothing moves when a tab is selected */
+.tabs { position: relative; display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); width: min(100%, calc(var(--n, 3) * 160px)); padding: 3px;
+  border: 1.5px solid var(--ink); border-radius: 999px; background: #fff; isolation: isolate; }
+.tabs .thumb { position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n, 3)); border-radius: 999px;
+  background: var(--ink); transition: transform 0.45s var(--ease); }
+.tab { min-height: 40px; padding: 0 10px; border: 0; border-radius: 999px; background: none; cursor: pointer;
+  font: 500 14px "Geist Mono", monospace; color: var(--ink); transition: color 0.25s var(--ease); }
+.tab[aria-selected="true"] { color: #fff; }
+.tab:focus-visible { outline-offset: -3px; }
+
+/* the panel: the picture, the packet chips, the steps and the caption */
+.panel { margin-top: 14px; padding: 18px 20px 22px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); }
+.fig { position: relative; margin: 0; }
+/* Above 600 px only the desktop frame shows: labels stand closer there, and the room the full frame keeps for phone
+   labels would be blank. --fw, --dw, --dh, --dx, --dy: the full frame's width and the desktop frame, in drawing units. */
+.crop { display: flow-root; overflow: clip; overflow-clip-margin: 6px; aspect-ratio: var(--dw) / var(--dh); min-height: 0; }
+.crop > .fig { width: calc(100% * var(--fw) / var(--dw)); margin-left: calc(-100% * var(--dx) / var(--dw));
+  margin-top: calc(-100% * var(--dy) / var(--dw)); }
+.fig > svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* Layers in the figure: the drawing; the label lines (z auto); the packets (#pkl, 1); the labels (2); the pins' dots
+   (3); an open label (4). A label's line lies between the cable and a packet (owner, round 11). */
+.fig > svg.pkl { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
+.ov { z-index: 2; }
+.pin { z-index: 3; }
+.k svg * { vector-effect: non-scaling-stroke; }
+.k .pipe-o, .k .pipe-i, .k .wp { vector-effect: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.ov { position: absolute; white-space: nowrap; }
+.a-l { transform: translate(0, -50%); }
+.a-r { transform: translate(-100%, -50%); }
+.a-t { transform: translate(-50%, 0); }
+.a-b { transform: translate(-50%, -100%); }
+.fig [data-scene] { display: none; }
+.fig [data-scene].act { display: block; }
+.fig g[data-scene].act { display: inline; }
+
+/* step states: a part is hidden until its step (data-at), then appears; nothing moves for decoration */
+.live .el { opacity: 0; transition: opacity 0.2s var(--ease-out); }
+.live .el.on { opacity: 1; transition: opacity 0.45s var(--ease-out) var(--dl, 0s); }
+.live .el:not(.on) { pointer-events: none; }
+.live .drop.on { animation: drop 0.7s var(--ease) var(--dl, 0s) both; }
+@keyframes drop { from { transform: translateY(-14px); } to { transform: none; } }
+/* a cable draws on from its interface; drawn part way, it waits for the step that plugs it in */
+.live .draw path { stroke-dasharray: 1 2; stroke-dashoffset: 1; }
+.live .draw.on path { stroke-dashoffset: var(--rest, 0); transition: stroke-dashoffset 0.9s var(--ease) var(--dl, 0s); }
+.live .draw.on.full path { stroke-dashoffset: 0; transition: stroke-dashoffset 0.6s var(--ease) 0s; }   /* as the plug slides */
+/* veth3 in one step (7): the cable draws, waits while its plug appears at the tip, then the plug slides in.
+   --seq is a linear() timing written by scenes.py: the page's ease to the wait, the wait, then linear with the plug. */
+.live .draw.seq.on path { transition: stroke-dashoffset var(--T) var(--seq) var(--dl, 0s); }
+.k .thin .pipe-o { stroke-width: 8; }
+.k .thin .pipe-i { stroke-width: 4.5; }
+/* a floor path is wiped on along its centre line */
+.live .wp { stroke: #fff; stroke-width: 46; stroke-linecap: butt; stroke-dasharray: 1 2; stroke-dashoffset: 1; }
+.live .wipe.on .wp { stroke-dashoffset: 0; transition: stroke-dashoffset 1.1s var(--ease) var(--dl, 0s); }
+/* a light switches on: the interface or the port is up. Its column of green light flickers on, as the none
+   barrier's hologram does (owner's pick, round 10) */
+.live .lamp.on .led .holo-up { animation: holo 0.9s linear calc(var(--dl, 0s) + 0.15s) backwards; }
+
+/* plugs: a white head with a latch line, a darker boot the cable leaves from */
+.k .plug { --t: #fff; --l: #eeedf5; --r: #dddbea; }
+.k .plug.boot { --t: #dcdaea; --l: #c9c6df; --r: #b5b2d2; }
+.k .latch { stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; }
+/* the veth2 plug waits at the cable's tip on step 4 and slides into socker0 on step 5 */
+.live .plugslide { transform: translate(var(--sx), var(--sy)); }
+.live .plugslide.full { transform: none; }
+.live .plugslide.el.on { transition: opacity 0.3s var(--ease-out) var(--dl, 0s), transform 0.6s var(--ease) 0s; }
+.live .plugin { transform: translate(var(--sx), var(--sy)); }
+.live .plugin.on { transform: none; }
+.live .plugin.el.on { transition: opacity 0.3s var(--ease-out) var(--dl, 0s), transform var(--sl) linear var(--dl2); }
+/* a cable's end cut (a mask, scenes.end_cut) moves with its plug */
+.live .mk { transition: transform 0.6s var(--ease); }
+.live .mk.plugin.on { transition: transform var(--sl) linear var(--dl2); }
+
+/* each network its own colour, and every part on it in that colour, tops included (owner's picks, 2026-12-05):
+   the containers' networks amber (A, none) and mint (B), socker0's network sky; the veth cable stays neutral.
+   --nt/--nl/--nr: the top, left and right faces; --nl2/--nr2 a step deeper (a plug's boot, the mesh's links);
+   --ntr the mesh's nodes and the zone's edge. */
+[data-net="A"], [data-net="N"] { --nt: #ffe39a; --nl: #ffc23d; --nr: #f0a01a; --nl2: #f5b032; --nr2: #d98a0c; --ntr: #946010; }
+[data-net="B"] { --nt: #bff0d6; --nl: #68d49d; --nr: #34b878; --nl2: #4cc58a; --nr2: #279e63; --ntr: #1b7349; }
+[data-net="br"] { --nt: #c9e0fd; --nl: #7fb2f3; --nr: #5094e6; --nl2: #64a2ea; --nr2: #3e80d8; --ntr: #275ea8; --zf: rgb(40 110 190 / 0.08); }
+.k [data-net] .deck, .k [data-net] .ctr, .k [data-net] .obj, .k [data-net] .plug { --t: var(--nt); --l: var(--nl); --r: var(--nr); }
+.k [data-net] .plug.boot { --t: var(--nl); --l: var(--nl2); --r: var(--nr2); }
+/* the host's own network (owner's pick, round 8): ink, the network role's colour, as the host's parts are */
+/* The floating decks (float round 2, 2026-12-08: trial C without its dashed edges). Under a network namespace's deck
+   a light in its network's colour falls to the floor, fading, and small particles rise through it (draw.deck_light);
+   the deck and all it carries (.hov) rise and sink 2 units over 6 s, and its plate is see-through. A pin or label on
+   a deck follows through --fy: 2 units in px at the figure's scale, added to its translate. */
+[data-net="A"], [data-net="N"] { --lt: #f2b632; }
+[data-net="B"] { --lt: #2fbf7f; }
+.k .lt { stroke: none; }
+.k .lt0 { stop-color: var(--lt); stop-opacity: 0.34; }
+.k .lt1 { stop-color: var(--lt); stop-opacity: 0; }
+.k .ptc { fill: var(--lt); stroke: #fff; stroke-width: 0.8; opacity: 0; }
+.live .ptc { animation: ptc var(--d) linear var(--dl0) infinite; }
+/* they fall: from the deck's underside (--h above the floor) to the floor (round 3) */
+@keyframes ptc { 0% { transform: translateY(var(--h)); opacity: 0; } 18% { opacity: 1; } 75% { opacity: 0.85; }
+  100% { transform: translateY(0); opacity: 0; } }
+.k .hov .deck .ft { fill-opacity: 0.7; }
+.k .hov .deck .fl, .k .hov .deck .fr { fill-opacity: 0.55; }
+@property --fy { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.live .hov { animation: hov 6s ease-in-out infinite; }
+.live .ovl .hov { animation-name: hovy; }
+@keyframes hov { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes hovy { 0%, 100% { --fy: 0px; } 50% { --fy: calc(-2 * 100cqw / var(--vw)); } }
+.pline, .tlab { translate: 0 var(--fy); }
+[data-net="h"] { --nt: #e2e0f8; --nl: #bab5ee; --nr: #9a94df; --nl2: #aca7e6; --nr2: #857ed4; --ntr: #4c4696; --zf: rgb(29 27 82 / 0.04); }
+/* the none deck's barrier (owner's sketch, round 8): a red light in a slot and a see-through pane rising from it,
+   its red fading upward (gradients in draw.holo_gate), the sign drawn on the pane's own plane */
+.k .pit { fill: var(--ink); stroke: var(--ink); stroke-width: 1; }
+.k .hspill { fill: #ff3b47; opacity: 0.28; filter: blur(4px); stroke: none; }
+.k .hlight { stroke: #ff5a63; stroke-width: 2.2; stroke-linecap: round; filter: drop-shadow(0 0 2.5px #ff2a36); }
+.k .holo { stroke: none; }
+.k .hedge { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
+.k .hscan { stroke: #ff6b74; stroke-opacity: 0.3; stroke-width: 1; }
+.k .hsign { fill: rgb(255 77 87 / 0.14); stroke: #e2333d; stroke-width: 2.4; filter: drop-shadow(0 0 3px rgb(255 42 54 / 0.7)); }
+.k .hbar { stroke: #e2333d; stroke-width: 3.4; stroke-linecap: round; filter: drop-shadow(0 0 3px rgb(255 42 54 / 0.7)); }
+/* it flickers on once as its step starts; the light and the slot come first */
+.live .holo-in.on .holo-up { animation: holo 0.9s linear calc(var(--dl, 0s) + 0.3s) backwards; }
+@keyframes holo { 0% { opacity: 0; } 25% { opacity: 0.85; } 35% { opacity: 0.25; } 55% { opacity: 1; } 65% { opacity: 0.6; } 100% { opacity: 1; } }
+/* one pattern on every network, flat or raised: the elevation alone tells the host's network from an isolated
+   one (owner, 2026-12-05). A mesh of links and nodes in the network's colour. */
+.k .zone { fill: var(--zf); stroke: var(--ntr); stroke-width: 1.5; }
+.k .zmesh { stroke: var(--nl2); stroke-width: 1.25; }
+.k .znode { fill: var(--ntr); }
+
+/* moving markers; a chip highlights one kind and dims the others */
+.pkv { transition: opacity 0.25s var(--ease-out); }
+.fig[data-pf="stay"] .pkw:not([data-k="stay"]) .pkv, .fig[data-pf="cross"] .pkw:not([data-k="cross"]) .pkv,
+.fig[data-pf="leave"] .pkw:not([data-k="leave"]) .pkv, .fig[data-pf="reply"] .pkw:not([data-k="reply"]) .pkv,
+.fig[data-pf="block"] .pkw:not([data-k="block"]) .pkv { opacity: 0.16; }
+
+/* pins: a dot on the object. Its label opens by itself on the step that introduces it (now), then on hover, tap or
+   keyboard focus (open). While a pin is open the step labels dim and its object gets the navy outline. */
+.pin { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; padding: 0; border: 0; border-radius: 50%;
+  background: none; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 0.3s var(--ease-out); }
+.pin.on { opacity: 1; pointer-events: auto; }
+/* --pd: a pin waits this long into its step for its object (scenes.pin); hover and focus open at once */
+.pin.on, .pline.on, .plab.on.now:not(.open) { transition-delay: var(--pd, 0s); }
+.pin::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #fff; border: 1.5px solid var(--ink);
+  transition: transform 0.2s var(--ease); }
+.pin::after { content: ""; position: absolute; inset: 11px; border-radius: 50%; background: var(--ink); }
+.pin.open::before, .pin:hover::before { transform: scale(1.25); }
+.pin.now.on:not(.open)::before { animation: ping 1.4s var(--ease-out) calc(0.6s + var(--pd, 0s)) 2; }
+@keyframes ping { 50% { transform: scale(1.3); } }
+.pin:focus-visible { outline-offset: 0; }
+.plab { opacity: 0; transition: opacity 0.2s var(--ease-out); pointer-events: none; }
+.plab.on.now, .plab.on.open { opacity: 1; }
+.plab.on.open { z-index: 4; }
+/* A pin's dot, stick, leader and label lie on one ray from its anchor on the object (--ux, --uy). The stick is a fixed
+   screen length, so the open dot (12.5 px) clears its object and its hover outline at every width: on a phone the
+   drawing shrinks but the dot does not (owner, 2026-12-05). The label stands k drawing units out (one unit is
+   100cqw / --vw, the figure being the container), and at least 21 px past the stick. */
+.fig { container-type: inline-size; }
+.pin, .plab, .pline { --pg: var(--pgd, 24px); }      /* the stick; --pgd, --pgp: a pin's own (scenes.pin) */
+/* --kd, --kp: the least distance that keeps the label clear of its own open dot, worked out per pin from the
+   label's size and side by scenes.label_room() (desktop, phone) */
+.pin, .plab, .pline { --L: max(calc(var(--k) * 100cqw / var(--vw)), var(--kd)); }
+.pin { translate: calc(var(--ux) * var(--pg)) calc(var(--uy) * var(--pg) + var(--fy)); }
+.plab { translate: calc(var(--ux) * var(--L)) calc(var(--uy) * var(--L) + var(--fy)); }
+/* the stick to the dot, always; the leader on to the label while it is open */
+.pline { position: absolute; width: var(--L); height: 1.5px; margin-top: -0.75px; transform-origin: 0 50%; rotate: var(--ang);
+  background: linear-gradient(90deg, var(--ink) var(--pg), transparent 0) no-repeat; opacity: 0; pointer-events: none;
+  transition: opacity 0.3s var(--ease-out); }
+.pline.on { opacity: 1; }
+.pline.on.now, .pline.on.open { background: var(--ink); }
+.pline::before { content: ""; position: absolute; left: -2.75px; top: -2px; width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--ink); }
+.ov.pid .part:not(.on) { display: none; }      /* the address part of an interface's chip, from the step that sets it */
+.fig.pinopen .tl.on, .fig.pinopen .tlab.on { opacity: 0.2; }
+.k .obj .sil { transition: stroke-width 0.2s var(--ease-out); }
+.k .obj.hot .sil { stroke: var(--ink); stroke-width: 2.25; stroke-linejoin: round; }
+
+/* packet chips (catalogue legend chips) */
+/* under the controls, so a step that adds chips never moves the step buttons */
+.legend { display: flex; flex-wrap: wrap; gap: 8px; min-height: 36px; margin: 12px 0 0; }
+.legchip { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 3px 13px 3px 4px; border: 1px solid var(--line);
+  border-radius: 999px; background: #fff; cursor: pointer; font-size: 14px; line-height: 1.2; color: var(--ink);
+  transition: background-color 0.2s var(--ease-out), color 0.2s var(--ease-out), border-color 0.2s var(--ease-out); }
+.legchip svg { width: 26px; height: 26px; overflow: visible; }
+.legchip:hover { border-color: var(--ink); }
+.legchip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+/* steps (catalogue: play, numbered step buttons, "all" for the overview) */
+.nav { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.play { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--ink); cursor: pointer; transition: transform 0.15s var(--ease); }
+.play:active { transform: scale(0.94); }
+.play svg { width: 18px; height: 18px; fill: #fff; }
+.steps { display: flex; flex: 1; min-width: 0; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.steps li { position: relative; flex: 0 1 40px; min-width: 0; }
+.node { width: 100%; height: 40px; padding: 0; border: 1.5px solid var(--ink); border-radius: 999px; background: #fff; cursor: pointer;
+  font: 500 14px "Geist Mono", monospace; font-variant-numeric: tabular-nums;
+  transition: background-color 0.25s var(--ease), color 0.25s var(--ease); }
+.node.done { background: #ecebf4; }
+.node.cur { background: var(--ink); color: #fff; }
+.node:hover:not(.cur) { background: #e2e0ec; }
+.node::after { content: attr(data-label); position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50% 4px; z-index: 3;
+  padding: 5px 10px; border-radius: 8px; background: var(--ink); color: #fff; font: 500 13px "Geist", sans-serif; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity 0.15s var(--ease), translate 0.2s var(--ease); }
+.node:hover::after, .node:focus-visible::after { opacity: 1; translate: -50% 0; }
+.steps li:first-child .node::after { left: 0; translate: 0 4px; }
+.steps li:first-child .node:hover::after, .steps li:first-child .node:focus-visible::after { translate: 0 0; }
+.steps li:last-child .node::after { left: auto; right: 0; translate: 0 4px; }
+.steps li:last-child .node:hover::after, .steps li:last-child .node:focus-visible::after { translate: 0 0; }
+.bar { height: 3px; margin: 12px 0 0; border-radius: 2px; background: #e2e0ec; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--cube); transform-origin: left center; transform: scaleX(0); }
+
+/* caption: the full content of the step, so nothing exists only in the picture */
+.cap { margin-top: 14px; }
+.cap-k { margin: 0; font: 500 13px "Geist Mono", monospace; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.cap h2 { margin: 6px 0 6px; font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.015em; }
+.cap p#cd { margin: 0; max-width: 68ch; font-size: 16.5px; line-height: 1.6; color: var(--ink-2); text-wrap: pretty; }
+.cap code { padding: 1px 5px; border-radius: 5px; background: #ecebf4; color: var(--ink); }
+.note { margin: 18px 0 0; max-width: 62ch; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.note code { padding: 1px 5px; border-radius: 5px; background: #e4e2da; color: var(--ink); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* stills for checking: ?static=1 turns every transition and animation off */
+.static .live *, .static .live *::before, .static .live *::after { transition: none !important; animation: none !important; }
+
+@media (max-width: 600px) {
+  .crop { overflow: visible; aspect-ratio: auto; }
+  .crop > .fig { width: auto; margin: 0; }
+  /* a shorter stick (the open dot still clears its object by 3.5 px); --kp also holds a label further out where two
+     labels would meet (scenes.py keeps PG_DESK and PG_PHONE in step with --pg) */
+  .pin, .plab, .pline { --pg: var(--pgp, 18px); }
+  .pin, .plab, .pline { --L: max(calc(var(--k) * 100cqw / var(--vw)), var(--kp)); }
+  .live { padding-top: 28px; }
+  .lede { font-size: 16.5px; margin-bottom: 22px; }
+  .panel { padding: 12px 12px 18px; border-radius: 20px; margin-left: -8px; margin-right: -8px; }
+  .tab { font-size: 13px; padding: 0 4px; }
+  /* the drawing shrinks; markers scale up so they stay visible (kit) */
+  .pkv { transform: scale(1.6); }
+  .legchip .pkv { transform: none; }
+  .nav { gap: 8px; }
+  .play { width: 36px; height: 36px; }
+  .steps { gap: 4px; }
+  .node { height: 36px; font-size: 13px; }
+  .cap h2 { font-size: 20px; }
+  .cap p#cd { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live .el, .live .el.on, .live .draw path, .live .wp, .tabs .thumb, .node, .pin, .plab, .pline, .live .plugslide.el.on, .live .plugin.el.on, .live .mk { transition: none !important; }
+  .live .drop.on, .pin.now.on::before, .live .holo-in.on .holo-up, .live .lamp.on .led .holo-up, .live .hov, .live .ptc { animation: none !important; }
+}
+
+/* The Namespaces diagram's own styles, on top of ../look.css and ../live/page.css (in place of nat.css).
+   A namespace is a hologram case (ns_draw.holo_case) in the namespace role's colour, --cube; its light is a lit
+   tone of it. The values are the picked trial's (trial_ns.py, option D). */
+.k .nshspill { fill: #6b66ff; opacity: 0.2; filter: blur(5px); stroke: none; }
+.k .nshlight { fill: none; stroke: #8f8bff; stroke-width: 2.2; stroke-linejoin: round; filter: drop-shadow(0 0 2.5px #5b55ff); }
+.k .nshscan { stroke: #7a75ff; stroke-opacity: 0.26; stroke-width: 1; }
+
+/* A family's colour (owner's pick C, round 7): a process and the child it starts. p-run: unshare and its child
+   PID 1; p-exec: nsenter and its child ps. Your shell keeps the kit's terminal. Round 9: socker's processes are
+   glass blocks (proc_draw.block2, the owner's pick of round 8), coloured through these variables:
+   --hg glow, --hs glass edge, --hd deep, --hb ribbon, --hl light line, --ht/--hl2/--hr core faces. */
+/* round 12 (the owner): light blue, not raspberry, which drew the eye; the families differ in hue: sky (run), mint (exec) */
+.k .p-run { --hg: #4cb8f0; --hs: #2a8cc4; --hd: #1d6f9e; --hb: #6cc4f2; --hi: #e0f3fd; --ht: #b8e2fa; --hl2: #5ab6ea; --hr: #2f86bb; --hk: #164f73; }
+.k .p-exec { --hg: #3fcfb0; --hs: #23977f; --hd: #187864; --hb: #5fd2b9; --hi: #dcf7f0; --ht: #aee9dc; --hl2: #48c2a7; --hr: #218a73; --hk: #0f4f42; }
+.k .pspill { fill: var(--hg); opacity: 0.2; filter: blur(5px); stroke: none; }
+.k .plight { fill: none; stroke: var(--hg); stroke-width: 2; stroke-linejoin: round; filter: drop-shadow(0 0 2.5px var(--hg)); }
+.k polygon.pglass { fill: color-mix(in srgb, var(--hb) 10%, transparent); stroke: var(--hs); stroke-opacity: 0.7; stroke-width: 1.25; }
+.k polygon.pglass.back { fill: color-mix(in srgb, var(--hb) 16%, transparent); stroke-opacity: 0.35; }
+.k .pscan { stroke: var(--hg); stroke-opacity: 0.32; stroke-width: 1; }
+.k .pfloor { fill: color-mix(in srgb, var(--hg) 18%, transparent); stroke: none; }
+.k .pcore { --t: var(--ht); --l: var(--hl2); --r: var(--hr); filter: drop-shadow(0 0 3px var(--hg)); }
+.k .pcore polygon { stroke: var(--hk); }
+.k .pgrid { stroke: var(--hi); stroke-width: 1.2; }
+.k .pbrk { stroke: var(--hd); stroke-width: 2.2; stroke-linecap: round; }
+.k .pcollar-top { stroke: var(--ink); stroke-width: 1.5; }
+.k polygon.pglare { fill: #fff; opacity: 0.55; stroke: none; }
+.k .plid polygon { fill: rgb(255 255 255 / 0.55); stroke: var(--hs); stroke-opacity: 0.7; stroke-width: 1.25; }
+.k polygon.pport { fill: var(--ink); }
+/* the plug in a block's port takes the colour of what runs out of it: a child's ribbon, or the image's (grey) */
+.k .pplug { filter: drop-shadow(0 0 3px var(--pg)); }
+.k .pplug polygon { stroke: var(--ink); stroke-width: 1.1; }
+.k .pplug.p-run, .k .pplug.p-exec { --t: var(--hi); --l: var(--hg); --r: var(--hb); --pg: var(--hg); }
+.k .pplug.p-mnt { --t: #ecebf5; --l: #c9c7dc; --r: #a9a7c2; --pg: transparent; }
+/* ribbons: from a process into the child it starts (its family's colour), from the image into PID 1 (grey) */
+.k polygon.pband { fill: var(--hb); stroke: var(--hd); stroke-width: 1; filter: drop-shadow(0 0 3px var(--hg)); }
+.k .pband-hi { fill: none; stroke: var(--hi); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.k polygon.mband { fill: #c9c7dc; stroke: var(--ink-2); stroke-width: 1; }
+.k .mband-hi { fill: none; stroke: #fff; stroke-width: 1.4; stroke-linecap: round; }
+.k .imgs { --t: #fff; }
+/* the image as a layered stack (round 10): the top plate solid, the ones under it fading, their edges lighter */
+.k .imgt, .k .imgl { --t: #d6d3f1; --l: #aca7dd; --r: #938dcc; }
+.k .imgl polygon { stroke: #8f8bb5; }
+.k .imgl.l1 { opacity: 0.62; }
+.k .imgl.l2 { opacity: 0.4; }
+.k .imgl.l3 { opacity: 0.22; }
+/* the spark: runs the ribbon once, from the parent to the child, when its step starts; hidden otherwise (stills,
+   reduced motion) */
+.k .spark { fill: #fff; stroke: var(--hg); stroke-width: 2; filter: drop-shadow(0 0 4px var(--hg)); opacity: 0;
+  offset-rotate: 0deg; transform-box: view-box; }
+.live .spk.on .spark { animation: spark 0.9s linear var(--sdl, 0s) both; }
+@keyframes spark { 0% { offset-distance: 0%; opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .live .spk.on .spark { animation: none !important; } }
+
+/* a namespace pin's badges: four go two to a row */
+.k .ov.badges.b4 { max-width: 110px; }
+/* words for a screen reader only */
+.k .ov .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* nothing travels in this diagram: no packet chips, so no empty row for them */
+.legend:empty { display: none; }
+
+/* one label at a time (one_pin.js): another pin's label and leader hide while a pin is open */
+.solo-off { opacity: 0 !important; visibility: hidden; }
+
+</style>
+</head>
+<body>
+<main class="k live">
+<header>
+<nav class="home" aria-label="Site"><a href="../#diagrams"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>Back to socker</a></nav>
+<p class="kicker">socker · diagram</p>
+<h1>Namespaces</h1>
+<p class="lede">How <code>socker run</code> puts a container's first process in new namespaces with <code>unshare</code>, and how <code>socker exec</code> joins them with <code>nsenter</code>, step by step, with the function that does each part.</p>
+</header>
+<div class="tabs" id="tabs" role="tablist" aria-label="Command"><span class="thumb" aria-hidden="true"></span></div>
+<section class="panel" id="panel" role="tabpanel">
+<div class="crop" id="crop" style="--fw:849.0;--dw:627.2;--dh:477.1;--dx:101.4;--dy:240.7">
+<figure class="fig" id="fig" role="group" aria-label="The host drawn as a circuit board with your shell on it. Inside it, two glowing cases, one inside the other: the outer one stands for the new user, mount, uts and ipc namespaces, the inner one for the new pid namespace. socker's processes are glass blocks with a coloured core. In the back row, a ribbon runs from your shell to unshare, in the outer case only, and on to its child PID 1 in the inner case; a grey ribbon runs from the image's files, outside both cases, into PID 1. In the exec tab, a front row adds nsenter, in the outer case only, and its child ps in the inner case. The text under the controls describes each step.">
+<svg id="stage" viewBox="-303.8 -366.5 849.0 770.8" aria-hidden="true" focusable="false"><g data-scene="run"><g class="shade"><polygon class="shadow" points="0.0,28.5 330.0,219.0 194.9,297.0 -135.1,106.5"/></g><g class="host"><polygon class="fl" points="-135.1,96.0 194.9,286.5 194.9,268.5 -135.1,78.0"/><polygon class="fr" points="330.0,208.5 194.9,286.5 194.9,268.5 330.0,190.5"/><polygon class="ft" points="0.0,0.0 330.0,190.5 194.9,268.5 -135.1,78.0"/><polygon class="bevel" points="0.0,8.4 315.4,190.5 194.9,260.1 -120.6,78.0"/><g class="pcb"><polygon class="pcb-band l" points="-135.1,90.0 194.9,280.5 194.9,277.8 -135.1,87.3"/><polygon class="pcb-band r" points="330.0,202.5 194.9,280.5 194.9,277.8 330.0,199.8"/><polyline class="pcb-layer" points="-135.1,81.9 194.9,272.4 330.0,194.4"/><polyline class="pcb-layer" points="-135.1,87.3 194.9,277.8 330.0,199.8"/><polyline class="pcb-layer" points="-135.1,90.0 194.9,280.5 330.0,202.5"/><ellipse class="pcb-pad" cx="295.7" cy="190.5" rx="8.1" ry="4.7"/><ellipse class="pcb-hole" cx="295.7" cy="190.5" rx="4.4" ry="2.5"/><path class="pcb-wall" d="M291.3,190.5 A4.4,2.5 0 0 1 300.1,190.5 A4.4,1.1 0 0 0 291.3,190.5Z"/><ellipse class="pcb-pad" cx="194.9" cy="248.7" rx="8.1" ry="4.7"/><ellipse class="pcb-hole" cx="194.9" cy="248.7" rx="4.4" ry="2.5"/><path class="pcb-wall" d="M190.4,248.7 A4.4,2.5 0 0 1 199.3,248.7 A4.4,1.1 0 0 0 190.4,248.7Z"/><ellipse class="pcb-pad" cx="-100.8" cy="78.0" rx="8.1" ry="4.7"/><ellipse class="pcb-hole" cx="-100.8" cy="78.0" rx="4.4" ry="2.5"/><path class="pcb-wall" d="M-105.2,78.0 A4.4,2.5 0 0 1 -96.4,78.0 A4.4,1.1 0 0 0 -105.2,78.0Z"/><polyline class="pcb-trace" points="187.8,227.6 195.6,232.1"/><polyline class="pcb-trace" points="180.0,232.0 187.8,236.5"/><ellipse class="pcb-via" cx="195.6" cy="232.1" rx="4.0" ry="2.3"/><ellipse class="pcb-via" cx="187.8" cy="236.5" rx="4.0" ry="2.3"/><polygon class="pcb-pin" points="168.9,209.7 173.0,212.1 168.9,214.5 164.7,212.1"/><polygon class="pcb-pin" points="193.8,224.1 198.0,226.5 193.8,228.9 189.7,226.5"/><polygon class="pcb-pin" points="178.2,209.7 182.4,212.1 178.2,214.5 174.1,212.1"/><polygon class="pcb-pin" points="153.3,224.1 157.4,226.5 153.3,228.9 149.1,226.5"/><polygon class="pcb-pin" points="163.7,212.7 167.8,215.1 163.7,217.5 159.5,215.1"/><polygon class="pcb-pin" points="188.6,227.1 192.8,229.5 188.6,231.9 184.5,229.5"/><polygon class="pcb-pin" points="183.4,212.7 187.6,215.1 183.4,217.5 179.3,215.1"/><polygon class="pcb-pin" points="158.5,227.1 162.6,229.5 158.5,231.9 154.3,229.5"/><polygon class="pcb-pin" points="158.5,215.7 162.6,218.1 158.5,220.5 154.3,218.1"/><polygon class="pcb-pin" points="183.4,230.1 187.6,232.5 183.4,234.9 179.3,232.5"/><polygon class="pcb-pin" points="188.6,215.7 192.8,218.1 188.6,220.5 184.5,218.1"/><polygon class="pcb-pin" points="163.7,230.1 167.8,232.5 163.7,234.9 159.5,232.5"/><polygon class="pcb-pin" points="153.3,218.7 157.4,221.1 153.3,223.5 149.1,221.1"/><polygon class="pcb-pin" points="178.2,233.1 182.4,235.5 178.2,237.9 174.1,235.5"/><polygon class="pcb-pin" points="193.8,218.7 198.0,221.1 193.8,223.5 189.7,221.1"/><polygon class="pcb-pin" points="168.9,233.1 173.0,235.5 168.9,237.9 164.7,235.5"/><g class="pcb-body"><polygon class="fl" points="152.8,223.8 173.6,235.8 173.6,232.2 152.8,220.2"/><polygon class="fr" points="194.3,223.8 173.6,235.8 173.6,232.2 194.3,220.2"/><polygon class="ft" points="173.6,208.2 194.3,220.2 173.6,232.2 152.8,220.2"/></g><circle class="pcb-dot" cx="173.6" cy="214.2" r="1.6"/><g class="pcb-cap"><polygon class="fl" points="-82.6,62.7 -80.5,63.9 -80.5,61.2 -82.6,60.0"/><polygon class="fr" points="-75.9,61.2 -80.5,63.9 -80.5,61.2 -75.9,58.5"/><polygon class="ft" points="-77.9,57.3 -75.9,58.5 -80.5,61.2 -82.6,60.0"/></g><g class="pcb-body"><polygon class="fl" points="-80.5,63.9 -75.3,66.9 -75.3,64.2 -80.5,61.2"/><polygon class="fr" points="-70.7,64.2 -75.3,66.9 -75.3,64.2 -70.7,61.5"/><polygon class="ft" points="-75.9,58.5 -70.7,61.5 -75.3,64.2 -80.5,61.2"/></g><g class="pcb-cap"><polygon class="fl" points="-75.3,66.9 -73.3,68.1 -73.3,65.4 -75.3,64.2"/><polygon class="fr" points="-68.6,65.4 -73.3,68.1 -73.3,65.4 -68.6,62.7"/><polygon class="ft" points="-70.7,61.5 -68.6,62.7 -73.3,65.4 -75.3,64.2"/></g><g class="pcb-cap"><polygon class="fl" points="-93.0,68.7 -90.9,69.9 -90.9,67.2 -93.0,66.0"/><polygon class="fr" points="-86.3,67.2 -90.9,69.9 -90.9,67.2 -86.3,64.5"/><polygon class="ft" points="-88.3,63.3 -86.3,64.5 -90.9,67.2 -93.0,66.0"/></g><g class="pcb-body"><polygon class="fl" points="-90.9,69.9 -85.7,72.9 -85.7,70.2 -90.9,67.2"/><polygon class="fr" points="-81.1,70.2 -85.7,72.9 -85.7,70.2 -81.1,67.5"/><polygon class="ft" points="-86.3,64.5 -81.1,67.5 -85.7,70.2 -90.9,67.2"/></g><g class="pcb-cap"><polygon class="fl" points="-85.7,72.9 -83.7,74.1 -83.7,71.4 -85.7,70.2"/><polygon class="fr" points="-79.0,71.4 -83.7,74.1 -83.7,71.4 -79.0,68.7"/><polygon class="ft" points="-81.1,67.5 -79.0,68.7 -83.7,71.4 -85.7,70.2"/></g></g></g><g class="shade"><g class="el" data-at="1"><polygon class="shadow" points="-33.8,41.3 3.1,62.5 -26.8,79.8 -63.7,58.5"/></g><g class="el" data-at="1"><polygon class="shadow" points="36.4,77.4 77.1,100.9 39.6,122.5 -1.0,99.0"/></g><g class="el" data-at="3"><polygon class="shadow" points="122.1,126.9 162.8,150.4 125.4,172.0 84.7,148.5"/></g><g class="el" data-at="4"><polygon class="shadow" points="222.1,183.8 268.4,210.4 229.4,232.9 183.2,206.2"/></g></g><g class="el" data-at="2"><defs><linearGradient id="run-o-pg-x0" gradientUnits="userSpaceOnUse" x1="29.9" y1="60.8" x2="1.3" y2="11.3"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.26"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.1"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.02"/></linearGradient><linearGradient id="run-o-pe-x0" gradientUnits="userSpaceOnUse" x1="29.9" y1="60.8" x2="1.3" y2="11.3"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="run-o-pg-y0" gradientUnits="userSpaceOnUse" x1="29.9" y1="60.8" x2="58.5" y2="11.3"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.26"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.1"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.02"/></linearGradient><linearGradient id="run-o-pe-y0" gradientUnits="userSpaceOnUse" x1="29.9" y1="60.8" x2="58.5" y2="11.3"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="run-o-pg-x1" gradientUnits="userSpaceOnUse" x1="211.7" y1="165.8" x2="183.2" y2="116.2"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.17"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.06"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.01"/></linearGradient><linearGradient id="run-o-pe-x1" gradientUnits="userSpaceOnUse" x1="211.7" y1="165.8" x2="183.2" y2="116.2"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="run-o-pg-y1" gradientUnits="userSpaceOnUse" x1="-29.9" y1="95.2" x2="-1.3" y2="45.7"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.17"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.06"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.01"/></linearGradient><linearGradient id="run-o-pe-y1" gradientUnits="userSpaceOnUse" x1="-29.9" y1="95.2" x2="-1.3" y2="45.7"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient></defs><polygon class="nshspill" points="29.9,51.7 227.3,165.7 152.0,209.2 -45.5,95.2"/><path class="pit" fill-rule="evenodd" d="M29.9 57.9L216.4 165.6L152.0 202.8L-34.6 95.1Z M29.9 63.3L207.1 165.6L152.0 197.4L-25.2 95.1Z"/><polyline class="nshlight" points="29.9,60.6 211.7,165.6 152.0,200.1 -29.9,95.1 29.9,60.6"/></g><g class="el" data-at="3"><defs><linearGradient id="run-i-pg-x0" gradientUnits="userSpaceOnUse" x1="101.3" y1="109.5" x2="77.9" y2="69.0"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.26"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.1"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.02"/></linearGradient><linearGradient id="run-i-pe-x0" gradientUnits="userSpaceOnUse" x1="101.3" y1="109.5" x2="77.9" y2="69.0"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="run-i-pg-y0" gradientUnits="userSpaceOnUse" x1="101.3" y1="109.5" x2="124.7" y2="69.0"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.26"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.1"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.02"/></linearGradient><linearGradient id="run-i-pe-y0" gradientUnits="userSpaceOnUse" x1="101.3" y1="109.5" x2="124.7" y2="69.0"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="run-i-pg-x1" gradientUnits="userSpaceOnUse" x1="192.3" y1="162.0" x2="168.9" y2="121.5"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.17"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.06"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.01"/></linearGradient><linearGradient id="run-i-pe-x1" gradientUnits="userSpaceOnUse" x1="192.3" y1="162.0" x2="168.9" y2="121.5"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="run-i-pg-y1" gradientUnits="userSpaceOnUse" x1="54.6" y1="136.5" x2="77.9" y2="96.0"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.17"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.06"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.01"/></linearGradient><linearGradient id="run-i-pe-y1" gradientUnits="userSpaceOnUse" x1="54.6" y1="136.5" x2="77.9" y2="96.0"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient></defs><polygon class="nshspill" points="101.3,100.4 207.8,161.9 145.5,197.9 39.0,136.4"/><path class="pit" fill-rule="evenodd" d="M101.3 106.7L196.9 161.9L145.5 191.6L49.9 136.4Z M101.3 112.1L187.6 161.9L145.5 186.2L59.2 136.4Z"/><polyline class="nshlight" points="101.3,109.4 192.3,161.9 145.5,188.9 54.6,136.4 101.3,109.4"/></g><g class="el" data-at="1" style="--dl: 0.8s"><g class="p-run"><polygon class="pspill" points="36.4,68.9 88.3,98.9 36.4,128.9 -15.6,98.9"/></g></g><g class="el" data-at="3"><g class="p-run"><polygon class="pspill" points="122.1,118.4 174.1,148.4 122.1,178.4 70.1,148.4"/></g></g><g class="el spk" data-at="1"><g class="p-run"><polygon class="pband" points="-17.3,70.9 33.8,100.4 39.0,97.4 -12.1,67.9"/><polyline class="pband-hi" points="-14.7,69.4 36.4,98.9"/><ellipse class="spark" cx="0" cy="0" rx="6.2" ry="3.6" style="offset-path: path('M-14.7 69.4L36.4 98.9'); --sdl: 0s"/></g></g><g class="el spk" data-at="3"><g class="p-run"><polygon class="pband" points="56.6,113.6 119.5,149.9 124.7,146.9 61.8,110.6"/><polyline class="pband-hi" points="59.2,112.1 122.1,148.4"/><ellipse class="spark" cx="0" cy="0" rx="6.2" ry="3.6" style="offset-path: path('M59.2 112.1L122.1 148.4'); --sdl: 0s"/></g></g><g class="el" data-at="4"><polygon class="mband" points="218.2,200.9 147.6,160.1 142.4,163.1 213.0,203.9"/><polyline class="mband-hi" points="215.6,202.4 145.0,161.6"/></g><g class="el" data-at="1"><g class="obj" data-obj="shell"><polygon class="fr" points="-3.9,58.5 -33.8,75.8 -33.8,66.8 -22.9,42.5 -3.9,31.5"/><polygon class="fl" points="-63.7,58.5 -33.8,75.8 -33.8,66.8 -63.7,49.5"/><polygon class="fl slope" points="-63.7,49.5 -33.8,66.8 -22.9,42.5 -52.7,25.2"/><polygon class="ft" points="-33.8,14.3 -3.9,31.5 -22.9,42.5 -52.7,25.2"/><polygon class="bezel" points="-51.7,29.5 -26.5,44.1 -34.8,62.4 -60.0,47.9"/><polygon class="scr" points="-51.0,32.9 -29.4,45.4 -35.5,59.0 -57.1,46.6"/><polygon class="glare" points="-37.2,40.9 -34.6,42.4 -31.9,51.0 -33.4,54.3"/><path class="mark scrm" vector-effect="non-scaling-stroke" d="M-13 -9L-4 0L-13 9M1 9H13" transform="matrix(0.5,0.3,-0.3,0.6,-44.0,45.5)"/><g class="led lit front"><g transform="matrix(25.981,15.000,0,30.000,-37.67,69.00)"><rect class="hl-rim" x="-0.0950" y="-0.0275" width="0.1900" height="0.0550" rx="0.0275"/><line class="hl-slit" vector-effect="non-scaling-stroke" x1="-0.0684" y1="0" x2="0.0684" y2="0"/></g></g><line class="vent" x1="-8.6" y1="40.2" x2="-16.9" y2="45.0"/><line class="vent" x1="-8.6" y1="44.1" x2="-16.9" y2="48.9"/><line class="vent" x1="-8.6" y1="48.0" x2="-16.9" y2="52.8"/><g class="p-run"><polygon class="pport" points="-14.9,64.1 -22.7,68.6 -22.7,65.9 -14.9,61.4"/><g class="pplug p-run"><polygon class="fl" points="-21.7,68.5 -17.5,70.9 -17.5,67.9 -21.7,65.5"/><polygon class="fr" points="-11.8,67.6 -17.5,70.9 -17.5,67.9 -11.8,64.6"/><polygon class="ft" points="-16.0,62.2 -11.8,64.6 -17.5,67.9 -21.7,65.5"/></g></g><polygon class="sil" points="-68.7,61.4 -33.8,81.5 1.1,61.4 1.1,28.6 -33.8,8.5 -68.7,28.6"/></g></g><g class="el holo-in" data-at="2"><g class="holo-up"><polygon class="holo" points="29.9,60.8 -29.9,95.2 -29.9,29.2 29.9,-5.2" style="fill:url(#run-o-pg-x0)"/><polyline class="hedge" style="stroke:url(#run-o-pe-x0)" points="29.9,60.8 29.9,-5.2 -29.9,29.2 -29.9,95.2"/><line class="nshscan" x1="29.9" y1="56.6" x2="-29.9" y2="91.0"/><line class="nshscan" x1="29.9" y1="50.0" x2="-29.9" y2="84.5"/><line class="nshscan" x1="29.9" y1="43.4" x2="-29.9" y2="77.8"/><line class="nshscan" x1="29.9" y1="36.8" x2="-29.9" y2="71.2"/><line class="nshscan" x1="29.9" y1="30.2" x2="-29.9" y2="64.7"/><line class="nshscan" x1="29.9" y1="23.6" x2="-29.9" y2="58.0"/><line class="nshscan" x1="29.9" y1="17.0" x2="-29.9" y2="51.5"/><line class="nshscan" x1="29.9" y1="10.4" x2="-29.9" y2="44.9"/><line class="nshscan" x1="29.9" y1="3.8" x2="-29.9" y2="38.2"/><line class="nshscan" x1="29.9" y1="-2.8" x2="-29.9" y2="31.6"/><polygon class="holo" points="29.9,60.8 211.7,165.8 211.7,99.8 29.9,-5.2" style="fill:url(#run-o-pg-y0)"/><polyline class="hedge" style="stroke:url(#run-o-pe-y0)" points="29.9,60.8 29.9,-5.2 211.7,99.8 211.7,165.8"/><line class="nshscan" x1="29.9" y1="56.6" x2="211.7" y2="161.6"/><line class="nshscan" x1="29.9" y1="50.0" x2="211.7" y2="154.9"/><line class="nshscan" x1="29.9" y1="43.4" x2="211.7" y2="148.3"/><line class="nshscan" x1="29.9" y1="36.8" x2="211.7" y2="141.8"/><line class="nshscan" x1="29.9" y1="30.2" x2="211.7" y2="135.2"/><line class="nshscan" x1="29.9" y1="23.6" x2="211.7" y2="128.6"/><line class="nshscan" x1="29.9" y1="17.0" x2="211.7" y2="122.0"/><line class="nshscan" x1="29.9" y1="10.4" x2="211.7" y2="115.3"/><line class="nshscan" x1="29.9" y1="3.8" x2="211.7" y2="108.8"/><line class="nshscan" x1="29.9" y1="-2.8" x2="211.7" y2="102.2"/></g></g><g class="el drop" data-at="1" style="--dl: 0.8s"><g class="obj" data-obj="unshare"><g class="p-run"><polygon class="fl" points="-1.0,99.0 36.4,120.6 36.4,116.4 -1.0,94.8"/><polygon class="fr" points="73.8,99.0 36.4,120.6 36.4,116.4 73.8,94.8"/><polygon class="ft" points="36.4,73.2 73.8,94.8 36.4,116.4 -1.0,94.8"/><polygon class="pport" points="59.0,106.8 51.2,111.3 51.2,108.6 59.0,104.1"/><polyline class="plight" points="36.4,75.0 70.7,94.8 36.4,114.6 2.1,94.8 36.4,75.0"/><polygon class="fl" points="5.2,94.8 36.4,112.8 36.4,109.2 5.2,91.2"/><polygon class="fr" points="67.5,94.8 36.4,112.8 36.4,109.2 67.5,91.2"/><polygon class="ft" points="36.4,73.2 67.5,91.2 36.4,109.2 5.2,91.2"/><polygon class="pglass back" points="36.4,76.2 10.4,91.2 10.4,57.6 36.4,42.6"/><polygon class="pglass back" points="36.4,76.2 62.4,91.2 62.4,57.6 36.4,42.6"/><polygon class="pfloor" points="36.4,76.1 62.4,91.1 36.4,106.1 10.4,91.1"/><polygon class="fr" points="66.0,91.2 36.4,108.3 36.4,103.5 66.0,86.4"/><polygon class="fl" points="6.8,91.2 36.4,108.3 36.4,103.5 6.8,86.4"/><path class="ft pcollar-top" fill-rule="evenodd" d="M36.4 69.3L66.0 86.4L36.4 103.5L6.8 86.4Z M36.4 71.4L62.4 86.4L36.4 101.4L10.4 86.4Z"/><g class="pcore"><polygon class="fl" points="23.4,79.5 36.4,87.0 36.4,72.0 23.4,64.5"/><polygon class="fr" points="49.4,79.5 36.4,87.0 36.4,72.0 49.4,64.5"/><polygon class="ft" points="36.4,57.0 49.4,64.5 36.4,72.0 23.4,64.5"/><line class="pgrid" x1="42.9" y1="60.8" x2="29.9" y2="68.2"/><line class="pgrid" x1="29.9" y1="60.8" x2="42.9" y2="68.2"/><line class="pgrid" x1="29.9" y1="83.2" x2="29.9" y2="68.2"/><line class="pgrid" x1="23.4" y1="72.0" x2="36.4" y2="79.5"/><line class="pgrid" x1="42.9" y1="83.2" x2="42.9" y2="68.2"/><line class="pgrid" x1="49.4" y1="72.0" x2="36.4" y2="79.5"/></g><line class="pbrk" x1="36.4" y1="52.2" x2="40.0" y2="54.3"/><line class="pbrk" x1="36.4" y1="52.2" x2="32.7" y2="54.3"/><line class="pbrk" x1="19.2" y1="81.9" x2="22.9" y2="84.0"/><line class="pbrk" x1="19.2" y1="81.9" x2="19.2" y2="77.7"/><line class="pbrk" x1="19.2" y1="62.1" x2="22.9" y2="64.2"/><line class="pbrk" x1="19.2" y1="62.1" x2="22.9" y2="60.0"/><line class="pbrk" x1="19.2" y1="62.1" x2="19.2" y2="66.3"/><line class="pbrk" x1="53.5" y1="81.9" x2="49.9" y2="84.0"/><line class="pbrk" x1="53.5" y1="81.9" x2="53.5" y2="77.7"/><line class="pbrk" x1="53.5" y1="62.1" x2="49.9" y2="60.0"/><line class="pbrk" x1="53.5" y1="62.1" x2="49.9" y2="64.2"/><line class="pbrk" x1="53.5" y1="62.1" x2="53.5" y2="66.3"/><line class="pbrk" x1="36.4" y1="91.8" x2="32.7" y2="89.7"/><line class="pbrk" x1="36.4" y1="91.8" x2="40.0" y2="89.7"/><line class="pbrk" x1="36.4" y1="91.8" x2="36.4" y2="87.6"/><line class="pbrk" x1="36.4" y1="72.0" x2="32.7" y2="69.9"/><line class="pbrk" x1="36.4" y1="72.0" x2="40.0" y2="69.9"/><line class="pbrk" x1="36.4" y1="72.0" x2="36.4" y2="76.2"/><polygon class="pglass" points="62.4,86.4 36.4,101.4 36.4,72.6 62.4,57.6"/><polygon class="pglass" points="10.4,86.4 36.4,101.4 36.4,72.6 10.4,57.6"/><polygon class="pglare" points="13.5,63.0 18.2,65.7 13.5,74.4"/><line class="pscan" x1="61.3" y1="81.0" x2="36.4" y2="95.4"/><line class="pscan" x1="10.4" y1="80.4" x2="35.3" y2="94.8"/><line class="pscan" x1="61.3" y1="73.8" x2="36.4" y2="88.2"/><line class="pscan" x1="10.4" y1="73.2" x2="35.3" y2="87.6"/><line class="pscan" x1="61.3" y1="66.6" x2="36.4" y2="81.0"/><line class="pscan" x1="10.4" y1="66.0" x2="35.3" y2="80.4"/><g class="plid"><polygon class="fl" points="8.3,57.6 36.4,73.8 36.4,71.7 8.3,55.5"/><polygon class="fr" points="64.4,57.6 36.4,73.8 36.4,71.7 64.4,55.5"/><polygon class="ft" points="36.4,39.3 64.4,55.5 36.4,71.7 8.3,55.5"/></g><g class="pplug p-run"><polygon class="fl" points="52.2,111.1 56.4,113.5 56.4,110.5 52.2,108.1"/><polygon class="fr" points="62.1,110.2 56.4,113.5 56.4,110.5 62.1,107.2"/><polygon class="ft" points="57.9,104.9 62.1,107.2 56.4,110.5 52.2,108.1"/></g></g><polygon class="sil" points="-6.0,101.9 36.4,126.4 78.8,101.9 78.8,52.6 36.4,28.1 -6.0,52.6"/></g></g><g class="el holo-in" data-at="3"><g class="holo-up"><polygon class="holo" points="101.3,109.5 54.6,136.5 54.6,82.5 101.3,55.5" style="fill:url(#run-i-pg-x0)"/><polyline class="hedge" style="stroke:url(#run-i-pe-x0)" points="101.3,109.5 101.3,55.5 54.6,82.5 54.6,136.5"/><line class="nshscan" x1="101.3" y1="105.3" x2="54.6" y2="132.3"/><line class="nshscan" x1="101.3" y1="98.7" x2="54.6" y2="125.7"/><line class="nshscan" x1="101.3" y1="92.1" x2="54.6" y2="119.1"/><line class="nshscan" x1="101.3" y1="85.5" x2="54.6" y2="112.5"/><line class="nshscan" x1="101.3" y1="78.9" x2="54.6" y2="105.9"/><line class="nshscan" x1="101.3" y1="72.3" x2="54.6" y2="99.3"/><line class="nshscan" x1="101.3" y1="65.7" x2="54.6" y2="92.7"/><line class="nshscan" x1="101.3" y1="59.1" x2="54.6" y2="86.1"/><polygon class="holo" points="101.3,109.5 192.3,162.0 192.3,108.0 101.3,55.5" style="fill:url(#run-i-pg-y0)"/><polyline class="hedge" style="stroke:url(#run-i-pe-y0)" points="101.3,109.5 101.3,55.5 192.3,108.0 192.3,162.0"/><line class="nshscan" x1="101.3" y1="105.3" x2="192.3" y2="157.8"/><line class="nshscan" x1="101.3" y1="98.7" x2="192.3" y2="151.2"/><line class="nshscan" x1="101.3" y1="92.1" x2="192.3" y2="144.6"/><line class="nshscan" x1="101.3" y1="85.5" x2="192.3" y2="138.0"/><line class="nshscan" x1="101.3" y1="78.9" x2="192.3" y2="131.4"/><line class="nshscan" x1="101.3" y1="72.3" x2="192.3" y2="124.8"/><line class="nshscan" x1="101.3" y1="65.7" x2="192.3" y2="118.2"/><line class="nshscan" x1="101.3" y1="59.1" x2="192.3" y2="111.6"/></g></g><g class="el drop" data-at="3" style="--dl: 0.8s"><g class="obj" data-obj="pid1"><g class="p-run"><polygon class="fl" points="84.7,148.5 122.1,170.1 122.1,165.9 84.7,144.3"/><polygon class="fr" points="159.5,148.5 122.1,170.1 122.1,165.9 159.5,144.3"/><polygon class="ft" points="122.1,122.7 159.5,144.3 122.1,165.9 84.7,144.3"/><polygon class="pport" points="144.7,156.3 136.9,160.8 136.9,158.1 144.7,153.6"/><polyline class="plight" points="122.1,124.5 156.4,144.3 122.1,164.1 87.8,144.3 122.1,124.5"/><polygon class="fl" points="90.9,144.3 122.1,162.3 122.1,158.7 90.9,140.7"/><polygon class="fr" points="153.3,144.3 122.1,162.3 122.1,158.7 153.3,140.7"/><polygon class="ft" points="122.1,122.7 153.3,140.7 122.1,158.7 90.9,140.7"/><polygon class="pglass back" points="122.1,125.7 96.1,140.7 96.1,107.1 122.1,92.1"/><polygon class="pglass back" points="122.1,125.7 148.1,140.7 148.1,107.1 122.1,92.1"/><polygon class="pfloor" points="122.1,125.6 148.1,140.6 122.1,155.6 96.1,140.6"/><polygon class="fr" points="151.7,140.7 122.1,157.8 122.1,153.0 151.7,135.9"/><polygon class="fl" points="92.5,140.7 122.1,157.8 122.1,153.0 92.5,135.9"/><path class="ft pcollar-top" fill-rule="evenodd" d="M122.1 118.8L151.7 135.9L122.1 153.0L92.5 135.9Z M122.1 120.9L148.1 135.9L122.1 150.9L96.1 135.9Z"/><g class="pcore"><polygon class="fl" points="109.1,129.0 122.1,136.5 122.1,121.5 109.1,114.0"/><polygon class="fr" points="135.1,129.0 122.1,136.5 122.1,121.5 135.1,114.0"/><polygon class="ft" points="122.1,106.5 135.1,114.0 122.1,121.5 109.1,114.0"/><line class="pgrid" x1="128.6" y1="110.2" x2="115.6" y2="117.8"/><line class="pgrid" x1="115.6" y1="110.2" x2="128.6" y2="117.8"/><line class="pgrid" x1="115.6" y1="132.8" x2="115.6" y2="117.8"/><line class="pgrid" x1="109.1" y1="121.5" x2="122.1" y2="129.0"/><line class="pgrid" x1="128.6" y1="132.8" x2="128.6" y2="117.8"/><line class="pgrid" x1="135.1" y1="121.5" x2="122.1" y2="129.0"/></g><line class="pbrk" x1="122.1" y1="101.7" x2="125.7" y2="103.8"/><line class="pbrk" x1="122.1" y1="101.7" x2="118.5" y2="103.8"/><line class="pbrk" x1="105.0" y1="131.4" x2="108.6" y2="133.5"/><line class="pbrk" x1="105.0" y1="131.4" x2="105.0" y2="127.2"/><line class="pbrk" x1="105.0" y1="111.6" x2="108.6" y2="113.7"/><line class="pbrk" x1="105.0" y1="111.6" x2="108.6" y2="109.5"/><line class="pbrk" x1="105.0" y1="111.6" x2="105.0" y2="115.8"/><line class="pbrk" x1="139.3" y1="131.4" x2="135.6" y2="133.5"/><line class="pbrk" x1="139.3" y1="131.4" x2="139.3" y2="127.2"/><line class="pbrk" x1="139.3" y1="111.6" x2="135.6" y2="109.5"/><line class="pbrk" x1="139.3" y1="111.6" x2="135.6" y2="113.7"/><line class="pbrk" x1="139.3" y1="111.6" x2="139.3" y2="115.8"/><line class="pbrk" x1="122.1" y1="141.3" x2="118.5" y2="139.2"/><line class="pbrk" x1="122.1" y1="141.3" x2="125.7" y2="139.2"/><line class="pbrk" x1="122.1" y1="141.3" x2="122.1" y2="137.1"/><line class="pbrk" x1="122.1" y1="121.5" x2="118.5" y2="119.4"/><line class="pbrk" x1="122.1" y1="121.5" x2="125.7" y2="119.4"/><line class="pbrk" x1="122.1" y1="121.5" x2="122.1" y2="125.7"/><polygon class="pglass" points="148.1,135.9 122.1,150.9 122.1,122.1 148.1,107.1"/><polygon class="pglass" points="96.1,135.9 122.1,150.9 122.1,122.1 96.1,107.1"/><polygon class="pglare" points="99.2,112.5 103.9,115.2 99.2,123.9"/><line class="pscan" x1="147.1" y1="130.5" x2="122.1" y2="144.9"/><line class="pscan" x1="96.1" y1="129.9" x2="121.1" y2="144.3"/><line class="pscan" x1="147.1" y1="123.3" x2="122.1" y2="137.7"/><line class="pscan" x1="96.1" y1="122.7" x2="121.1" y2="137.1"/><line class="pscan" x1="147.1" y1="116.1" x2="122.1" y2="130.5"/><line class="pscan" x1="96.1" y1="115.5" x2="121.1" y2="129.9"/><g class="plid"><polygon class="fl" points="94.1,107.1 122.1,123.3 122.1,121.2 94.1,105.0"/><polygon class="fr" points="150.2,107.1 122.1,123.3 122.1,121.2 150.2,105.0"/><polygon class="ft" points="122.1,88.8 150.2,105.0 122.1,121.2 94.1,105.0"/></g><g class="pplug p-mnt"><polygon class="fl" points="138.0,160.7 142.1,163.1 142.1,160.1 138.0,157.7"/><polygon class="fr" points="147.8,159.8 142.1,163.1 142.1,160.1 147.8,156.8"/><polygon class="ft" points="143.7,154.3 147.8,156.8 142.1,160.1 138.0,157.7"/></g></g><polygon class="sil" points="79.7,151.4 122.1,175.9 164.5,151.4 164.5,102.1 122.1,77.6 79.7,102.1"/></g></g><g class="el holo-in" data-at="3"><g class="holo-up"><polygon class="holo" points="192.3,162.0 145.5,189.0 145.5,135.0 192.3,108.0" style="fill:url(#run-i-pg-x1)"/><polyline class="hedge" style="stroke:url(#run-i-pe-x1)" points="192.3,162.0 192.3,108.0 145.5,135.0 145.5,189.0"/><line class="nshscan" x1="192.3" y1="157.8" x2="145.5" y2="184.8"/><line class="nshscan" x1="192.3" y1="151.2" x2="145.5" y2="178.2"/><line class="nshscan" x1="192.3" y1="144.6" x2="145.5" y2="171.6"/><line class="nshscan" x1="192.3" y1="138.0" x2="145.5" y2="165.0"/><line class="nshscan" x1="192.3" y1="131.4" x2="145.5" y2="158.4"/><line class="nshscan" x1="192.3" y1="124.8" x2="145.5" y2="151.8"/><line class="nshscan" x1="192.3" y1="118.2" x2="145.5" y2="145.2"/><line class="nshscan" x1="192.3" y1="111.6" x2="145.5" y2="138.6"/><polygon class="holo" points="54.6,136.5 145.5,189.0 145.5,135.0 54.6,82.5" style="fill:url(#run-i-pg-y1)"/><polyline class="hedge" style="stroke:url(#run-i-pe-y1)" points="54.6,136.5 54.6,82.5 145.5,135.0 145.5,189.0"/><line class="nshscan" x1="54.6" y1="132.3" x2="145.5" y2="184.8"/><line class="nshscan" x1="54.6" y1="125.7" x2="145.5" y2="178.2"/><line class="nshscan" x1="54.6" y1="119.1" x2="145.5" y2="171.6"/><line class="nshscan" x1="54.6" y1="112.5" x2="145.5" y2="165.0"/><line class="nshscan" x1="54.6" y1="105.9" x2="145.5" y2="158.4"/><line class="nshscan" x1="54.6" y1="99.3" x2="145.5" y2="151.8"/><line class="nshscan" x1="54.6" y1="92.7" x2="145.5" y2="145.2"/><line class="nshscan" x1="54.6" y1="86.1" x2="145.5" y2="138.6"/></g></g><g class="el holo-in" data-at="2"><g class="holo-up"><polygon class="holo" points="211.7,165.8 152.0,200.2 152.0,134.2 211.7,99.8" style="fill:url(#run-o-pg-x1)"/><polyline class="hedge" style="stroke:url(#run-o-pe-x1)" points="211.7,165.8 211.7,99.8 152.0,134.2 152.0,200.2"/><line class="nshscan" x1="211.7" y1="161.6" x2="152.0" y2="196.1"/><line class="nshscan" x1="211.7" y1="154.9" x2="152.0" y2="189.4"/><line class="nshscan" x1="211.7" y1="148.3" x2="152.0" y2="182.8"/><line class="nshscan" x1="211.7" y1="141.8" x2="152.0" y2="176.2"/><line class="nshscan" x1="211.7" y1="135.2" x2="152.0" y2="169.7"/><line class="nshscan" x1="211.7" y1="128.6" x2="152.0" y2="163.1"/><line class="nshscan" x1="211.7" y1="122.0" x2="152.0" y2="156.4"/><line class="nshscan" x1="211.7" y1="115.3" x2="152.0" y2="149.8"/><line class="nshscan" x1="211.7" y1="108.8" x2="152.0" y2="143.2"/><line class="nshscan" x1="211.7" y1="102.2" x2="152.0" y2="136.7"/><polygon class="holo" points="-29.9,95.2 152.0,200.2 152.0,134.2 -29.9,29.2" style="fill:url(#run-o-pg-y1)"/><polyline class="hedge" style="stroke:url(#run-o-pe-y1)" points="-29.9,95.2 -29.9,29.2 152.0,134.2 152.0,200.2"/><line class="nshscan" x1="-29.9" y1="91.0" x2="152.0" y2="196.1"/><line class="nshscan" x1="-29.9" y1="84.5" x2="152.0" y2="189.4"/><line class="nshscan" x1="-29.9" y1="77.8" x2="152.0" y2="182.8"/><line class="nshscan" x1="-29.9" y1="71.2" x2="152.0" y2="176.2"/><line class="nshscan" x1="-29.9" y1="64.7" x2="152.0" y2="169.7"/><line class="nshscan" x1="-29.9" y1="58.0" x2="152.0" y2="163.1"/><line class="nshscan" x1="-29.9" y1="51.5" x2="152.0" y2="156.4"/><line class="nshscan" x1="-29.9" y1="44.9" x2="152.0" y2="149.8"/><line class="nshscan" x1="-29.9" y1="38.2" x2="152.0" y2="143.2"/><line class="nshscan" x1="-29.9" y1="31.6" x2="152.0" y2="136.7"/></g></g><g class="el" data-at="2"><g class="obj" data-obj="nsO"><polygon class="sil" points="-34.9,98.1 152.0,206.0 216.7,168.6 216.7,96.9 29.9,-11.0 -34.9,26.4"/></g></g><g class="el" data-at="3"><g class="obj" data-obj="nsI"><polygon class="sil" points="49.6,139.4 145.5,194.8 197.3,164.9 197.3,105.1 101.3,49.7 49.6,79.6"/></g></g><g class="el drop" data-at="4"><g class="obj" data-obj="image"><g class="imgl l3"><polygon class="fl" points="183.2,206.2 222.1,228.8 222.1,225.2 183.2,202.7"/><polygon class="fr" points="261.1,206.2 222.1,228.8 222.1,225.2 261.1,202.7"/><polygon class="ft" points="222.1,180.2 261.1,202.7 222.1,225.2 183.2,202.7"/></g><g class="imgl l2"><polygon class="fl" points="183.2,198.2 222.1,220.7 222.1,217.1 183.2,194.6"/><polygon class="fr" points="261.1,198.2 222.1,220.7 222.1,217.1 261.1,194.6"/><polygon class="ft" points="222.1,172.1 261.1,194.6 222.1,217.1 183.2,194.6"/></g><g class="imgl l1"><polygon class="fl" points="183.2,190.1 222.1,212.6 222.1,208.9 183.2,186.4"/><polygon class="fr" points="261.1,190.1 222.1,212.6 222.1,208.9 261.1,186.4"/><polygon class="ft" points="222.1,163.9 261.1,186.4 222.1,208.9 183.2,186.4"/></g><g class="imgt"><polygon class="fl" points="183.2,181.9 222.1,204.4 222.1,200.8 183.2,178.3"/><polygon class="fr" points="261.1,181.9 222.1,204.4 222.1,200.8 261.1,178.3"/><polygon class="ft" points="222.1,155.8 261.1,178.3 222.1,200.8 183.2,178.3"/></g><polygon class="sil" points="178.2,209.1 222.1,234.5 266.1,209.1 266.1,175.5 222.1,150.1 178.2,175.5"/></g></g><g class="el lead tl" data-at="3" data-to="3"><line class="" x1="98.2" y1="154.2" x2="68.2" y2="206.2"/><circle cx="98.2" cy="154.2" r="3.5"/></g></g><g data-scene="exec"><g class="shade"><polygon class="shadow" points="0.0,28.5 330.0,219.0 194.9,297.0 -135.1,106.5"/></g><g class="host"><polygon class="fl" points="-135.1,96.0 194.9,286.5 194.9,268.5 -135.1,78.0"/><polygon class="fr" points="330.0,208.5 194.9,286.5 194.9,268.5 330.0,190.5"/><polygon class="ft" points="0.0,0.0 330.0,190.5 194.9,268.5 -135.1,78.0"/><polygon class="bevel" points="0.0,8.4 315.4,190.5 194.9,260.1 -120.6,78.0"/><g class="pcb"><polygon class="pcb-band l" points="-135.1,90.0 194.9,280.5 194.9,277.8 -135.1,87.3"/><polygon class="pcb-band r" points="330.0,202.5 194.9,280.5 194.9,277.8 330.0,199.8"/><polyline class="pcb-layer" points="-135.1,81.9 194.9,272.4 330.0,194.4"/><polyline class="pcb-layer" points="-135.1,87.3 194.9,277.8 330.0,199.8"/><polyline class="pcb-layer" points="-135.1,90.0 194.9,280.5 330.0,202.5"/><ellipse class="pcb-pad" cx="194.9" cy="248.7" rx="8.1" ry="4.7"/><ellipse class="pcb-hole" cx="194.9" cy="248.7" rx="4.4" ry="2.5"/><path class="pcb-wall" d="M190.4,248.7 A4.4,2.5 0 0 1 199.3,248.7 A4.4,1.1 0 0 0 190.4,248.7Z"/><ellipse class="pcb-pad" cx="-100.8" cy="78.0" rx="8.1" ry="4.7"/><ellipse class="pcb-hole" cx="-100.8" cy="78.0" rx="4.4" ry="2.5"/><path class="pcb-wall" d="M-105.2,78.0 A4.4,2.5 0 0 1 -96.4,78.0 A4.4,1.1 0 0 0 -105.2,78.0Z"/><polyline class="pcb-trace" points="208.6,221.5 216.4,226.1 228.6,219.0"/><polyline class="pcb-trace" points="200.8,226.1 216.4,235.1 236.4,223.5"/><ellipse class="pcb-via" cx="228.6" cy="219.0" rx="4.0" ry="2.3"/><ellipse class="pcb-via" cx="236.4" cy="223.5" rx="4.0" ry="2.3"/><polygon class="pcb-pin" points="182.1,205.1 186.2,207.5 182.1,209.9 177.9,207.5"/><polygon class="pcb-pin" points="209.6,221.0 213.8,223.4 209.6,225.8 205.4,223.4"/><polygon class="pcb-pin" points="192.1,205.1 196.2,207.5 192.1,209.9 187.9,207.5"/><polygon class="pcb-pin" points="164.5,221.0 168.7,223.4 164.5,225.8 160.4,223.4"/><polygon class="pcb-pin" points="176.2,208.5 180.4,210.9 176.2,213.3 172.1,210.9"/><polygon class="pcb-pin" points="203.8,224.4 207.9,226.8 203.8,229.2 199.6,226.8"/><polygon class="pcb-pin" points="197.9,208.5 202.1,210.9 197.9,213.3 193.8,210.9"/><polygon class="pcb-pin" points="170.4,224.4 174.5,226.8 170.4,229.2 166.2,226.8"/><polygon class="pcb-pin" points="170.4,211.8 174.5,214.2 170.4,216.6 166.2,214.2"/><polygon class="pcb-pin" points="197.9,227.7 202.1,230.1 197.9,232.5 193.8,230.1"/><polygon class="pcb-pin" points="203.8,211.8 207.9,214.2 203.8,216.6 199.6,214.2"/><polygon class="pcb-pin" points="176.2,227.7 180.4,230.1 176.2,232.5 172.1,230.1"/><polygon class="pcb-pin" points="164.5,215.2 168.7,217.6 164.5,220.0 160.4,217.6"/><polygon class="pcb-pin" points="192.1,231.1 196.2,233.5 192.1,235.9 187.9,233.5"/><polygon class="pcb-pin" points="209.6,215.2 213.8,217.6 209.6,220.0 205.4,217.6"/><polygon class="pcb-pin" points="182.1,231.1 186.2,233.5 182.1,235.9 177.9,233.5"/><g class="pcb-body"><polygon class="fl" points="163.7,220.5 187.1,234.0 187.1,230.4 163.7,216.9"/><polygon class="fr" points="210.4,220.5 187.1,234.0 187.1,230.4 210.4,216.9"/><polygon class="ft" points="187.1,203.4 210.4,216.9 187.1,230.4 163.7,216.9"/></g><circle class="pcb-dot" cx="187.1" cy="209.4" r="1.6"/><g class="pcb-cap"><polygon class="fl" points="-81.3,60.5 -79.2,61.7 -79.2,59.0 -81.3,57.8"/><polygon class="fr" points="-74.6,58.9 -79.2,61.7 -79.2,59.0 -74.6,56.2"/><polygon class="ft" points="-76.6,55.0 -74.6,56.2 -79.2,59.0 -81.3,57.8"/></g><g class="pcb-body"><polygon class="fl" points="-79.2,61.7 -74.0,64.7 -74.0,62.0 -79.2,59.0"/><polygon class="fr" points="-69.4,61.9 -74.0,64.7 -74.0,62.0 -69.4,59.2"/><polygon class="ft" points="-74.6,56.2 -69.4,59.2 -74.0,62.0 -79.2,59.0"/></g><g class="pcb-cap"><polygon class="fl" points="-74.0,64.7 -72.0,65.9 -72.0,63.2 -74.0,62.0"/><polygon class="fr" points="-67.3,63.1 -72.0,65.9 -72.0,63.2 -67.3,60.4"/><polygon class="ft" points="-69.4,59.2 -67.3,60.4 -72.0,63.2 -74.0,62.0"/></g><g class="pcb-cap"><polygon class="fl" points="-91.7,66.4 -89.6,67.6 -89.6,64.9 -91.7,63.7"/><polygon class="fr" points="-85.0,65.0 -89.6,67.6 -89.6,64.9 -85.0,62.2"/><polygon class="ft" points="-87.0,61.0 -85.0,62.2 -89.6,64.9 -91.7,63.7"/></g><g class="pcb-body"><polygon class="fl" points="-89.6,67.6 -84.4,70.7 -84.4,68.0 -89.6,64.9"/><polygon class="fr" points="-79.8,67.9 -84.4,70.7 -84.4,68.0 -79.8,65.2"/><polygon class="ft" points="-85.0,62.2 -79.8,65.2 -84.4,68.0 -89.6,64.9"/></g><g class="pcb-cap"><polygon class="fl" points="-84.4,70.7 -82.4,71.8 -82.4,69.1 -84.4,68.0"/><polygon class="fr" points="-77.7,69.1 -82.4,71.8 -82.4,69.1 -77.7,66.4"/><polygon class="ft" points="-79.8,65.2 -77.7,66.4 -82.4,69.1 -84.4,68.0"/></g></g></g><g class="shade"><g class="el" data-at="1"><polygon class="shadow" points="-5.2,24.8 31.7,46.1 1.8,63.3 -35.1,42.0"/></g><g class="el" data-at="1"><polygon class="shadow" points="65.0,60.9 105.6,84.4 68.2,106.0 27.5,82.5"/></g><g class="el" data-at="1"><polygon class="shadow" points="150.7,110.4 191.4,133.9 154.0,155.5 113.3,132.0"/></g><g class="el" data-at="1"><polygon class="shadow" points="250.7,167.2 296.9,193.9 258.0,216.4 211.7,189.8"/></g><g class="el" data-at="2"><polygon class="shadow" points="10.4,92.4 51.1,115.9 13.7,137.5 -27.0,114.0"/></g><g class="el" data-at="3"><polygon class="shadow" points="96.1,141.9 136.8,165.4 99.4,187.0 58.7,163.5"/></g></g><g class="el" data-at="1"><defs><linearGradient id="exec-o-pg-x0" gradientUnits="userSpaceOnUse" x1="58.5" y1="44.2" x2="29.9" y2="-5.3"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.26"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.1"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.02"/></linearGradient><linearGradient id="exec-o-pe-x0" gradientUnits="userSpaceOnUse" x1="58.5" y1="44.2" x2="29.9" y2="-5.3"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="exec-o-pg-y0" gradientUnits="userSpaceOnUse" x1="58.5" y1="44.2" x2="87.0" y2="-5.3"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.26"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.1"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.02"/></linearGradient><linearGradient id="exec-o-pe-y0" gradientUnits="userSpaceOnUse" x1="58.5" y1="44.2" x2="87.0" y2="-5.3"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="exec-o-pg-x1" gradientUnits="userSpaceOnUse" x1="240.3" y1="149.2" x2="211.7" y2="99.8"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.17"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.06"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.01"/></linearGradient><linearGradient id="exec-o-pe-x1" gradientUnits="userSpaceOnUse" x1="240.3" y1="149.2" x2="211.7" y2="99.8"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="exec-o-pg-y1" gradientUnits="userSpaceOnUse" x1="-58.5" y1="111.7" x2="-29.9" y2="62.2"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.17"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.06"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.01"/></linearGradient><linearGradient id="exec-o-pe-y1" gradientUnits="userSpaceOnUse" x1="-58.5" y1="111.7" x2="-29.9" y2="62.2"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient></defs><polygon class="nshspill" points="58.5,35.2 255.9,149.2 123.4,225.7 -74.0,111.7"/><path class="pit" fill-rule="evenodd" d="M58.5 41.4L245.0 149.1L123.4 219.3L-63.1 111.6Z M58.5 46.8L235.6 149.1L123.4 213.9L-53.8 111.6Z"/><polyline class="nshlight" points="58.5,44.1 240.3,149.1 123.4,216.6 -58.5,111.6 58.5,44.1"/></g><g class="el" data-at="1"><defs><linearGradient id="exec-i-pg-x0" gradientUnits="userSpaceOnUse" x1="129.9" y1="93.0" x2="106.5" y2="52.5"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.26"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.1"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.02"/></linearGradient><linearGradient id="exec-i-pe-x0" gradientUnits="userSpaceOnUse" x1="129.9" y1="93.0" x2="106.5" y2="52.5"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="exec-i-pg-y0" gradientUnits="userSpaceOnUse" x1="129.9" y1="93.0" x2="153.3" y2="52.5"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.26"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.1"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.02"/></linearGradient><linearGradient id="exec-i-pe-y0" gradientUnits="userSpaceOnUse" x1="129.9" y1="93.0" x2="153.3" y2="52.5"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="exec-i-pg-x1" gradientUnits="userSpaceOnUse" x1="220.8" y1="145.5" x2="197.5" y2="105.0"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.17"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.06"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.01"/></linearGradient><linearGradient id="exec-i-pe-x1" gradientUnits="userSpaceOnUse" x1="220.8" y1="145.5" x2="197.5" y2="105.0"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient><linearGradient id="exec-i-pg-y1" gradientUnits="userSpaceOnUse" x1="26.0" y1="153.0" x2="49.4" y2="112.5"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.17"/><stop offset="0.55" stop-color="#6b66ff" stop-opacity="0.06"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.01"/></linearGradient><linearGradient id="exec-i-pe-y1" gradientUnits="userSpaceOnUse" x1="26.0" y1="153.0" x2="49.4" y2="112.5"><stop offset="0" stop-color="#6b66ff" stop-opacity="0.95"/><stop offset="0.5" stop-color="#6b66ff" stop-opacity="0.5"/><stop offset="1" stop-color="#6b66ff" stop-opacity="0.12"/></linearGradient></defs><polygon class="nshspill" points="129.9,83.9 236.4,145.4 116.9,214.4 10.4,152.9"/><path class="pit" fill-rule="evenodd" d="M129.9 90.2L225.5 145.4L116.9 208.1L21.3 152.9Z M129.9 95.6L216.2 145.4L116.9 202.7L30.7 152.9Z"/><polyline class="nshlight" points="129.9,92.9 220.8,145.4 116.9,205.4 26.0,152.9 129.9,92.9"/></g><g class="el" data-at="1"><g class="p-run"><polygon class="pspill" points="65.0,52.4 116.9,82.4 65.0,112.4 13.0,82.4"/></g></g><g class="el" data-at="1"><g class="p-run"><polygon class="pspill" points="150.7,101.9 202.6,131.9 150.7,161.9 98.7,131.9"/></g></g><g class="el spk" data-at="1"><g class="p-run"><polygon class="pband" points="11.3,54.4 62.4,83.9 67.5,80.9 16.5,51.4"/><polyline class="pband-hi" points="13.9,52.9 65.0,82.4"/></g></g><g class="el spk" data-at="1"><g class="p-run"><polygon class="pband" points="85.2,97.1 148.1,133.4 153.3,130.4 90.4,94.1"/><polyline class="pband-hi" points="87.8,95.6 150.7,131.9"/></g></g><g class="el" data-at="1"><polygon class="mband" points="246.8,184.4 176.1,143.6 171.0,146.6 241.6,187.4"/><polyline class="mband-hi" points="244.2,185.9 173.6,145.1"/></g><g class="el" data-at="2" style="--dl: 0.8s"><g class="p-exec"><polygon class="pspill" points="10.4,83.9 62.4,113.9 10.4,143.9 -41.6,113.9"/></g></g><g class="el" data-at="3" style="--dl: 0.8s"><g class="p-exec"><polygon class="pspill" points="96.1,133.4 148.1,163.4 96.1,193.4 44.2,163.4"/></g></g><g class="el spk" data-at="2"><g class="p-exec"><polygon class="pband" points="1.9,59.8 3.6,60.8 -41.6,86.9 7.8,115.4 13.0,112.4 -31.2,86.9 14.0,60.8 7.1,56.8"/><polyline class="pband-hi" points="4.5,58.3 8.8,60.8 -36.4,86.9 10.4,113.9"/><ellipse class="spark" cx="0" cy="0" rx="6.2" ry="3.6" style="offset-path: path('M4.5 58.3L8.8 60.8L-36.4 86.9L10.4 113.9'); --sdl: 0s"/></g></g><g class="el spk" data-at="3"><g class="p-exec"><polygon class="pband" points="30.7,128.6 93.5,164.9 98.7,161.9 35.9,125.6"/><polyline class="pband-hi" points="33.3,127.1 96.1,163.4"/><ellipse class="spark" cx="0" cy="0" rx="6.2" ry="3.6" style="offset-path: path('M33.3 127.1L96.1 163.4'); --sdl: 0s"/></g></g><g class="el" data-at="1"><g class="obj" data-obj="shell"><polygon class="fr" points="24.7,42.0 -5.2,59.2 -5.2,50.2 5.7,26.0 24.7,15.0"/><polygon class="fl" points="-35.1,42.0 -5.2,59.2 -5.2,50.2 -35.1,33.0"/><polygon class="fl slope" points="-35.1,33.0 -5.2,50.2 5.7,26.0 -24.2,8.7"/><polygon class="ft" points="-5.2,-2.2 24.7,15.0 5.7,26.0 -24.2,8.7"/><polygon class="bezel" points="-23.2,13.0 2.0,27.6 -6.2,45.9 -31.4,31.4"/><polygon class="scr" points="-22.4,16.4 -0.8,28.9 -7.0,42.5 -28.5,30.1"/><polygon class="glare" points="-8.6,24.4 -6.0,25.9 -3.4,34.5 -4.8,37.8"/><path class="mark scrm" vector-effect="non-scaling-stroke" d="M-13 -9L-4 0L-13 9M1 9H13" transform="matrix(0.5,0.3,-0.3,0.6,-15.5,29.0)"/><g class="led lit front"><g transform="matrix(25.981,15.000,0,30.000,-9.09,52.50)"><rect class="hl-rim" x="-0.0950" y="-0.0275" width="0.1900" height="0.0550" rx="0.0275"/><line class="hl-slit" vector-effect="non-scaling-stroke" x1="-0.0684" y1="0" x2="0.0684" y2="0"/></g></g><line class="vent" x1="20.0" y1="23.7" x2="11.7" y2="28.5"/><line class="vent" x1="20.0" y1="27.6" x2="11.7" y2="32.4"/><line class="vent" x1="20.0" y1="31.5" x2="11.7" y2="36.3"/><g class="p-run"><polygon class="pport" points="13.6,47.6 5.8,52.1 5.8,49.4 13.6,44.9"/><g class="pplug p-run"><polygon class="fl" points="6.9,52.0 11.0,54.4 11.0,51.4 6.9,49.0"/><polygon class="fr" points="16.8,51.1 11.0,54.4 11.0,51.4 16.8,48.1"/><polygon class="ft" points="12.6,45.7 16.8,48.1 11.0,51.4 6.9,49.0"/></g></g><g class="p-exec"><polygon class="pport" points="4.3,53.0 -3.5,57.5 -3.5,54.8 4.3,50.3"/><g class="pplug p-exec"><polygon class="fl" points="-2.5,57.4 1.7,59.8 1.7,56.8 -2.5,54.4"/><polygon class="fr" points="7.4,56.5 1.7,59.8 1.7,56.8 7.4,53.5"/><polygon class="ft" points="3.2,51.1 7.4,53.5 1.7,56.8 -2.5,54.4"/></g></g><polygon class="sil" points="-40.1,44.9 -5.2,65.0 29.7,44.9 29.7,12.1 -5.2,-8.0 -40.1,12.1"/></g></g><g class="el" data-at="1"><g class="holo-up"><polygon class="holo" points="58.5,44.2 -58.5,111.7 -58.5,45.7 58.5,-21.8" style="fill:url(#exec-o-pg-x0)"/><polyline class="hedge" style="stroke:url(#exec-o-pe-x0)" points="58.5,44.2 58.5,-21.8 -58.5,45.7 -58.5,111.7"/><line class="nshscan" x1="58.5" y1="40.0" x2="-58.5" y2="107.5"/><line class="nshscan" x1="58.5" y1="33.5" x2="-58.5" y2="100.9"/><line class="nshscan" x1="58.5" y1="26.9" x2="-58.5" y2="94.3"/><line class="nshscan" x1="58.5" y1="20.3" x2="-58.5" y2="87.7"/><line class="nshscan" x1="58.5" y1="13.6" x2="-58.5" y2="81.1"/><line class="nshscan" x1="58.5" y1="7.0" x2="-58.5" y2="74.5"/><line class="nshscan" x1="58.5" y1="0.5" x2="-58.5" y2="67.9"/><line class="nshscan" x1="58.5" y1="-6.1" x2="-58.5" y2="61.3"/><line class="nshscan" x1="58.5" y1="-12.8" x2="-58.5" y2="54.7"/><line class="nshscan" x1="58.5" y1="-19.4" x2="-58.5" y2="48.1"/><polygon class="holo" points="58.5,44.2 240.3,149.2 240.3,83.2 58.5,-21.8" style="fill:url(#exec-o-pg-y0)"/><polyline class="hedge" style="stroke:url(#exec-o-pe-y0)" points="58.5,44.2 58.5,-21.8 240.3,83.2 240.3,149.2"/><line class="nshscan" x1="58.5" y1="40.0" x2="240.3" y2="145.1"/><line class="nshscan" x1="58.5" y1="33.5" x2="240.3" y2="138.4"/><line class="nshscan" x1="58.5" y1="26.9" x2="240.3" y2="131.8"/><line class="nshscan" x1="58.5" y1="20.3" x2="240.3" y2="125.2"/><line class="nshscan" x1="58.5" y1="13.6" x2="240.3" y2="118.7"/><line class="nshscan" x1="58.5" y1="7.0" x2="240.3" y2="112.0"/><line class="nshscan" x1="58.5" y1="0.5" x2="240.3" y2="105.5"/><line class="nshscan" x1="58.5" y1="-6.1" x2="240.3" y2="98.8"/><line class="nshscan" x1="58.5" y1="-12.8" x2="240.3" y2="92.2"/><line class="nshscan" x1="58.5" y1="-19.4" x2="240.3" y2="85.7"/></g></g><g class="el" data-at="1"><g class="obj" data-obj="unshare"><g class="p-run"><polygon class="fl" points="27.5,82.5 65.0,104.1 65.0,99.9 27.5,78.3"/><polygon class="fr" points="102.4,82.5 65.0,104.1 65.0,99.9 102.4,78.3"/><polygon class="ft" points="65.0,56.7 102.4,78.3 65.0,99.9 27.5,78.3"/><polygon class="pport" points="87.6,90.3 79.8,94.8 79.8,92.1 87.6,87.6"/><polyline class="plight" points="65.0,58.5 99.2,78.3 65.0,98.1 30.7,78.3 65.0,58.5"/><polygon class="fl" points="33.8,78.3 65.0,96.3 65.0,92.7 33.8,74.7"/><polygon class="fr" points="96.1,78.3 65.0,96.3 65.0,92.7 96.1,74.7"/><polygon class="ft" points="65.0,56.7 96.1,74.7 65.0,92.7 33.8,74.7"/><polygon class="pglass back" points="65.0,59.7 39.0,74.7 39.0,41.1 65.0,26.1"/><polygon class="pglass back" points="65.0,59.7 90.9,74.7 90.9,41.1 65.0,26.1"/><polygon class="pfloor" points="65.0,59.6 90.9,74.6 65.0,89.6 39.0,74.6"/><polygon class="fr" points="94.6,74.7 65.0,91.8 65.0,87.0 94.6,69.9"/><polygon class="fl" points="35.3,74.7 65.0,91.8 65.0,87.0 35.3,69.9"/><path class="ft pcollar-top" fill-rule="evenodd" d="M65.0 52.8L94.6 69.9L65.0 87.0L35.3 69.9Z M65.0 54.9L90.9 69.9L65.0 84.9L39.0 69.9Z"/><g class="pcore"><polygon class="fl" points="52.0,63.0 65.0,70.5 65.0,55.5 52.0,48.0"/><polygon class="fr" points="77.9,63.0 65.0,70.5 65.0,55.5 77.9,48.0"/><polygon class="ft" points="65.0,40.5 77.9,48.0 65.0,55.5 52.0,48.0"/><line class="pgrid" x1="71.4" y1="44.2" x2="58.5" y2="51.8"/><line class="pgrid" x1="58.5" y1="44.2" x2="71.4" y2="51.8"/><line class="pgrid" x1="58.5" y1="66.8" x2="58.5" y2="51.8"/><line class="pgrid" x1="52.0" y1="55.5" x2="65.0" y2="63.0"/><line class="pgrid" x1="71.4" y1="66.8" x2="71.4" y2="51.8"/><line class="pgrid" x1="77.9" y1="55.5" x2="65.0" y2="63.0"/></g><line class="pbrk" x1="65.0" y1="35.7" x2="68.6" y2="37.8"/><line class="pbrk" x1="65.0" y1="35.7" x2="61.3" y2="37.8"/><line class="pbrk" x1="47.8" y1="65.4" x2="51.4" y2="67.5"/><line class="pbrk" x1="47.8" y1="65.4" x2="47.8" y2="61.2"/><line class="pbrk" x1="47.8" y1="45.6" x2="51.4" y2="47.7"/><line class="pbrk" x1="47.8" y1="45.6" x2="51.4" y2="43.5"/><line class="pbrk" x1="47.8" y1="45.6" x2="47.8" y2="49.8"/><line class="pbrk" x1="82.1" y1="65.4" x2="78.5" y2="67.5"/><line class="pbrk" x1="82.1" y1="65.4" x2="82.1" y2="61.2"/><line class="pbrk" x1="82.1" y1="45.6" x2="78.5" y2="43.5"/><line class="pbrk" x1="82.1" y1="45.6" x2="78.5" y2="47.7"/><line class="pbrk" x1="82.1" y1="45.6" x2="82.1" y2="49.8"/><line class="pbrk" x1="65.0" y1="75.3" x2="61.3" y2="73.2"/><line class="pbrk" x1="65.0" y1="75.3" x2="68.6" y2="73.2"/><line class="pbrk" x1="65.0" y1="75.3" x2="65.0" y2="71.1"/><line class="pbrk" x1="65.0" y1="55.5" x2="61.3" y2="53.4"/><line class="pbrk" x1="65.0" y1="55.5" x2="68.6" y2="53.4"/><line class="pbrk" x1="65.0" y1="55.5" x2="65.0" y2="59.7"/><polygon class="pglass" points="90.9,69.9 65.0,84.9 65.0,56.1 90.9,41.1"/><polygon class="pglass" points="39.0,69.9 65.0,84.9 65.0,56.1 39.0,41.1"/><polygon class="pglare" points="42.1,46.5 46.8,49.2 42.1,57.9"/><line class="pscan" x1="89.9" y1="64.5" x2="65.0" y2="78.9"/><line class="pscan" x1="39.0" y1="63.9" x2="63.9" y2="78.3"/><line class="pscan" x1="89.9" y1="57.3" x2="65.0" y2="71.7"/><line class="pscan" x1="39.0" y1="56.7" x2="63.9" y2="71.1"/><line class="pscan" x1="89.9" y1="50.1" x2="65.0" y2="64.5"/><line class="pscan" x1="39.0" y1="49.5" x2="63.9" y2="63.9"/><g class="plid"><polygon class="fl" points="36.9,41.1 65.0,57.3 65.0,55.2 36.9,39.0"/><polygon class="fr" points="93.0,41.1 65.0,57.3 65.0,55.2 93.0,39.0"/><polygon class="ft" points="65.0,22.8 93.0,39.0 65.0,55.2 36.9,39.0"/></g><g class="pplug p-run"><polygon class="fl" points="80.8,94.7 85.0,97.1 85.0,94.1 80.8,91.7"/><polygon class="fr" points="90.7,93.8 85.0,97.1 85.0,94.1 90.7,90.8"/><polygon class="ft" points="86.5,88.3 90.7,90.8 85.0,94.1 80.8,91.7"/></g></g><polygon class="sil" points="22.5,85.4 65.0,109.9 107.4,85.4 107.4,36.1 65.0,11.6 22.5,36.1"/></g></g><g class="el drop" data-at="2" style="--dl: 0.8s"><g class="obj" data-obj="nsenter"><g class="p-exec"><polygon class="fl" points="-27.0,114.0 10.4,135.6 10.4,131.4 -27.0,109.8"/><polygon class="fr" points="47.8,114.0 10.4,135.6 10.4,131.4 47.8,109.8"/><polygon class="ft" points="10.4,88.2 47.8,109.8 10.4,131.4 -27.0,109.8"/><polygon class="pport" points="33.0,121.8 25.2,126.3 25.2,123.6 33.0,119.1"/><polyline class="plight" points="10.4,90.0 44.7,109.8 10.4,129.6 -23.9,109.8 10.4,90.0"/><polygon class="fl" points="-20.8,109.8 10.4,127.8 10.4,124.2 -20.8,106.2"/><polygon class="fr" points="41.6,109.8 10.4,127.8 10.4,124.2 41.6,106.2"/><polygon class="ft" points="10.4,88.2 41.6,106.2 10.4,124.2 -20.8,106.2"/><polygon class="pglass back" points="10.4,91.2 -15.6,106.2 -15.6,72.6 10.4,57.6"/><polygon class="pglass back" points="10.4,91.2 36.4,106.2 36.4,72.6 10.4,57.6"/><polygon class="pfloor" points="10.4,91.1 36.4,106.1 10.4,121.1 -15.6,106.1"/><polygon class="fr" points="40.0,106.2 10.4,123.3 10.4,118.5 40.0,101.4"/><polygon class="fl" points="-19.2,106.2 10.4,123.3 10.4,118.5 -19.2,101.4"/><path class="ft pcollar-top" fill-rule="evenodd" d="M10.4 84.3L40.0 101.4L10.4 118.5L-19.2 101.4Z M10.4 86.4L36.4 101.4L10.4 116.4L-15.6 101.4Z"/><g class="pcore"><polygon class="fl" points="-2.6,94.5 10.4,102.0 10.4,87.0 -2.6,79.5"/><polygon class="fr" points="23.4,94.5 10.4,102.0 10.4,87.0 23.4,79.5"/><polygon class="ft" points="10.4,72.0 23.4,79.5 10.4,87.0 -2.6,79.5"/><line class="pgrid" x1="16.9" y1="75.8" x2="3.9" y2="83.2"/><line class="pgrid" x1="3.9" y1="75.8" x2="16.9" y2="83.2"/><line class="pgrid" x1="3.9" y1="98.2" x2="3.9" y2="83.2"/><line class="pgrid" x1="-2.6" y1="87.0" x2="10.4" y2="94.5"/><line class="pgrid" x1="16.9" y1="98.2" x2="16.9" y2="83.2"/><line class="pgrid" x1="23.4" y1="87.0" x2="10.4" y2="94.5"/></g><line class="pbrk" x1="10.4" y1="67.2" x2="14.0" y2="69.3"/><line class="pbrk" x1="10.4" y1="67.2" x2="6.8" y2="69.3"/><line class="pbrk" x1="-6.8" y1="96.9" x2="-3.1" y2="99.0"/><line class="pbrk" x1="-6.8" y1="96.9" x2="-6.8" y2="92.7"/><line class="pbrk" x1="-6.8" y1="77.1" x2="-3.1" y2="79.2"/><line class="pbrk" x1="-6.8" y1="77.1" x2="-3.1" y2="75.0"/><line class="pbrk" x1="-6.8" y1="77.1" x2="-6.8" y2="81.3"/><line class="pbrk" x1="27.5" y1="96.9" x2="23.9" y2="99.0"/><line class="pbrk" x1="27.5" y1="96.9" x2="27.5" y2="92.7"/><line class="pbrk" x1="27.5" y1="77.1" x2="23.9" y2="75.0"/><line class="pbrk" x1="27.5" y1="77.1" x2="23.9" y2="79.2"/><line class="pbrk" x1="27.5" y1="77.1" x2="27.5" y2="81.3"/><line class="pbrk" x1="10.4" y1="106.8" x2="6.8" y2="104.7"/><line class="pbrk" x1="10.4" y1="106.8" x2="14.0" y2="104.7"/><line class="pbrk" x1="10.4" y1="106.8" x2="10.4" y2="102.6"/><line class="pbrk" x1="10.4" y1="87.0" x2="6.8" y2="84.9"/><line class="pbrk" x1="10.4" y1="87.0" x2="14.0" y2="84.9"/><line class="pbrk" x1="10.4" y1="87.0" x2="10.4" y2="91.2"/><polygon class="pglass" points="36.4,101.4 10.4,116.4 10.4,87.6 36.4,72.6"/><polygon class="pglass" points="-15.6,101.4 10.4,116.4 10.4,87.6 -15.6,72.6"/><polygon class="pglare" points="-12.5,78.0 -7.8,80.7 -12.5,89.4"/><line class="pscan" x1="35.3" y1="96.0" x2="10.4" y2="110.4"/><line class="pscan" x1="-15.6" y1="95.4" x2="9.4" y2="109.8"/><line class="pscan" x1="35.3" y1="88.8" x2="10.4" y2="103.2"/><line class="pscan" x1="-15.6" y1="88.2" x2="9.4" y2="102.6"/><line class="pscan" x1="35.3" y1="81.6" x2="10.4" y2="96.0"/><line class="pscan" x1="-15.6" y1="81.0" x2="9.4" y2="95.4"/><g class="plid"><polygon class="fl" points="-17.7,72.6 10.4,88.8 10.4,86.7 -17.7,70.5"/><polygon class="fr" points="38.5,72.6 10.4,88.8 10.4,86.7 38.5,70.5"/><polygon class="ft" points="10.4,54.3 38.5,70.5 10.4,86.7 -17.7,70.5"/></g><g class="pplug p-exec"><polygon class="fl" points="26.2,126.1 30.4,128.5 30.4,125.5 26.2,123.1"/><polygon class="fr" points="36.1,125.3 30.4,128.5 30.4,125.5 36.1,122.3"/><polygon class="ft" points="32.0,119.9 36.1,122.3 30.4,125.5 26.2,123.1"/></g></g><polygon class="sil" points="-32.0,116.9 10.4,141.4 52.8,116.9 52.8,67.6 10.4,43.1 -32.0,67.6"/></g></g><g class="el" data-at="1"><g class="holo-up"><polygon class="holo" points="129.9,93.0 26.0,153.0 26.0,99.0 129.9,39.0" style="fill:url(#exec-i-pg-x0)"/><polyline class="hedge" style="stroke:url(#exec-i-pe-x0)" points="129.9,93.0 129.9,39.0 26.0,99.0 26.0,153.0"/><line class="nshscan" x1="129.9" y1="88.8" x2="26.0" y2="148.8"/><line class="nshscan" x1="129.9" y1="82.2" x2="26.0" y2="142.2"/><line class="nshscan" x1="129.9" y1="75.6" x2="26.0" y2="135.6"/><line class="nshscan" x1="129.9" y1="69.0" x2="26.0" y2="129.0"/><line class="nshscan" x1="129.9" y1="62.4" x2="26.0" y2="122.4"/><line class="nshscan" x1="129.9" y1="55.8" x2="26.0" y2="115.8"/><line class="nshscan" x1="129.9" y1="49.2" x2="26.0" y2="109.2"/><line class="nshscan" x1="129.9" y1="42.6" x2="26.0" y2="102.6"/><polygon class="holo" points="129.9,93.0 220.8,145.5 220.8,91.5 129.9,39.0" style="fill:url(#exec-i-pg-y0)"/><polyline class="hedge" style="stroke:url(#exec-i-pe-y0)" points="129.9,93.0 129.9,39.0 220.8,91.5 220.8,145.5"/><line class="nshscan" x1="129.9" y1="88.8" x2="220.8" y2="141.3"/><line class="nshscan" x1="129.9" y1="82.2" x2="220.8" y2="134.7"/><line class="nshscan" x1="129.9" y1="75.6" x2="220.8" y2="128.1"/><line class="nshscan" x1="129.9" y1="69.0" x2="220.8" y2="121.5"/><line class="nshscan" x1="129.9" y1="62.4" x2="220.8" y2="114.9"/><line class="nshscan" x1="129.9" y1="55.8" x2="220.8" y2="108.3"/><line class="nshscan" x1="129.9" y1="49.2" x2="220.8" y2="101.7"/><line class="nshscan" x1="129.9" y1="42.6" x2="220.8" y2="95.1"/></g></g><g class="el" data-at="1"><g class="obj" data-obj="pid1"><g class="p-run"><polygon class="fl" points="113.3,132.0 150.7,153.6 150.7,149.4 113.3,127.8"/><polygon class="fr" points="188.1,132.0 150.7,153.6 150.7,149.4 188.1,127.8"/><polygon class="ft" points="150.7,106.2 188.1,127.8 150.7,149.4 113.3,127.8"/><polygon class="pport" points="173.3,139.8 165.5,144.3 165.5,141.6 173.3,137.1"/><polyline class="plight" points="150.7,108.0 185.0,127.8 150.7,147.6 116.4,127.8 150.7,108.0"/><polygon class="fl" points="119.5,127.8 150.7,145.8 150.7,142.2 119.5,124.2"/><polygon class="fr" points="181.9,127.8 150.7,145.8 150.7,142.2 181.9,124.2"/><polygon class="ft" points="150.7,106.2 181.9,124.2 150.7,142.2 119.5,124.2"/><polygon class="pglass back" points="150.7,109.2 124.7,124.2 124.7,90.6 150.7,75.6"/><polygon class="pglass back" points="150.7,109.2 176.7,124.2 176.7,90.6 150.7,75.6"/><polygon class="pfloor" points="150.7,109.1 176.7,124.1 150.7,139.1 124.7,124.1"/><polygon class="fr" points="180.3,124.2 150.7,141.3 150.7,136.5 180.3,119.4"/><polygon class="fl" points="121.1,124.2 150.7,141.3 150.7,136.5 121.1,119.4"/><path class="ft pcollar-top" fill-rule="evenodd" d="M150.7 102.3L180.3 119.4L150.7 136.5L121.1 119.4Z M150.7 104.4L176.7 119.4L150.7 134.4L124.7 119.4Z"/><g class="pcore"><polygon class="fl" points="137.7,112.5 150.7,120.0 150.7,105.0 137.7,97.5"/><polygon class="fr" points="163.7,112.5 150.7,120.0 150.7,105.0 163.7,97.5"/><polygon class="ft" points="150.7,90.0 163.7,97.5 150.7,105.0 137.7,97.5"/><line class="pgrid" x1="157.2" y1="93.8" x2="144.2" y2="101.2"/><line class="pgrid" x1="144.2" y1="93.8" x2="157.2" y2="101.2"/><line class="pgrid" x1="144.2" y1="116.2" x2="144.2" y2="101.2"/><line class="pgrid" x1="137.7" y1="105.0" x2="150.7" y2="112.5"/><line class="pgrid" x1="157.2" y1="116.2" x2="157.2" y2="101.2"/><line class="pgrid" x1="163.7" y1="105.0" x2="150.7" y2="112.5"/></g><line class="pbrk" x1="150.7" y1="85.2" x2="154.3" y2="87.3"/><line class="pbrk" x1="150.7" y1="85.2" x2="147.1" y2="87.3"/><line class="pbrk" x1="133.5" y1="114.9" x2="137.2" y2="117.0"/><line class="pbrk" x1="133.5" y1="114.9" x2="133.5" y2="110.7"/><line class="pbrk" x1="133.5" y1="95.1" x2="137.2" y2="97.2"/><line class="pbrk" x1="133.5" y1="95.1" x2="137.2" y2="93.0"/><line class="pbrk" x1="133.5" y1="95.1" x2="133.5" y2="99.3"/><line class="pbrk" x1="167.8" y1="114.9" x2="164.2" y2="117.0"/><line class="pbrk" x1="167.8" y1="114.9" x2="167.8" y2="110.7"/><line class="pbrk" x1="167.8" y1="95.1" x2="164.2" y2="93.0"/><line class="pbrk" x1="167.8" y1="95.1" x2="164.2" y2="97.2"/><line class="pbrk" x1="167.8" y1="95.1" x2="167.8" y2="99.3"/><line class="pbrk" x1="150.7" y1="124.8" x2="147.1" y2="122.7"/><line class="pbrk" x1="150.7" y1="124.8" x2="154.3" y2="122.7"/><line class="pbrk" x1="150.7" y1="124.8" x2="150.7" y2="120.6"/><line class="pbrk" x1="150.7" y1="105.0" x2="147.1" y2="102.9"/><line class="pbrk" x1="150.7" y1="105.0" x2="154.3" y2="102.9"/><line class="pbrk" x1="150.7" y1="105.0" x2="150.7" y2="109.2"/><polygon class="pglass" points="176.7,119.4 150.7,134.4 150.7,105.6 176.7,90.6"/><polygon class="pglass" points="124.7,119.4 150.7,134.4 150.7,105.6 124.7,90.6"/><polygon class="pglare" points="127.8,96.0 132.5,98.7 127.8,107.4"/><line class="pscan" x1="175.6" y1="114.0" x2="150.7" y2="128.4"/><line class="pscan" x1="124.7" y1="113.4" x2="149.6" y2="127.8"/><line class="pscan" x1="175.6" y1="106.8" x2="150.7" y2="121.2"/><line class="pscan" x1="124.7" y1="106.2" x2="149.6" y2="120.6"/><line class="pscan" x1="175.6" y1="99.6" x2="150.7" y2="114.0"/><line class="pscan" x1="124.7" y1="99.0" x2="149.6" y2="113.4"/><g class="plid"><polygon class="fl" points="122.6,90.6 150.7,106.8 150.7,104.7 122.6,88.5"/><polygon class="fr" points="178.7,90.6 150.7,106.8 150.7,104.7 178.7,88.5"/><polygon class="ft" points="150.7,72.3 178.7,88.5 150.7,104.7 122.6,88.5"/></g><g class="pplug p-mnt"><polygon class="fl" points="166.5,144.1 170.7,146.5 170.7,143.5 166.5,141.1"/><polygon class="fr" points="176.4,143.2 170.7,146.5 170.7,143.5 176.4,140.2"/><polygon class="ft" points="172.3,137.8 176.4,140.2 170.7,143.5 166.5,141.1"/></g></g><polygon class="sil" points="108.3,134.9 150.7,159.4 193.1,134.9 193.1,85.6 150.7,61.1 108.3,85.6"/></g></g><g class="el drop" data-at="3" style="--dl: 0.8s"><g class="obj" data-obj="ps"><g class="p-exec"><polygon class="fl" points="58.7,163.5 96.1,185.1 96.1,180.9 58.7,159.3"/><polygon class="fr" points="133.5,163.5 96.1,185.1 96.1,180.9 133.5,159.3"/><polygon class="ft" points="96.1,137.7 133.5,159.3 96.1,180.9 58.7,159.3"/><polyline class="plight" points="96.1,139.5 130.4,159.3 96.1,179.1 61.8,159.3 96.1,139.5"/><polygon class="fl" points="65.0,159.3 96.1,177.3 96.1,173.7 65.0,155.7"/><polygon class="fr" points="127.3,159.3 96.1,177.3 96.1,173.7 127.3,155.7"/><polygon class="ft" points="96.1,137.7 127.3,155.7 96.1,173.7 65.0,155.7"/><polygon class="pglass back" points="96.1,140.7 70.1,155.7 70.1,122.1 96.1,107.1"/><polygon class="pglass back" points="96.1,140.7 122.1,155.7 122.1,122.1 96.1,107.1"/><polygon class="pfloor" points="96.1,140.6 122.1,155.6 96.1,170.6 70.1,155.6"/><polygon class="fr" points="125.7,155.7 96.1,172.8 96.1,168.0 125.7,150.9"/><polygon class="fl" points="66.5,155.7 96.1,172.8 96.1,168.0 66.5,150.9"/><path class="ft pcollar-top" fill-rule="evenodd" d="M96.1 133.8L125.7 150.9L96.1 168.0L66.5 150.9Z M96.1 135.9L122.1 150.9L96.1 165.9L70.1 150.9Z"/><g class="pcore"><polygon class="fl" points="83.1,144.0 96.1,151.5 96.1,136.5 83.1,129.0"/><polygon class="fr" points="109.1,144.0 96.1,151.5 96.1,136.5 109.1,129.0"/><polygon class="ft" points="96.1,121.5 109.1,129.0 96.1,136.5 83.1,129.0"/><line class="pgrid" x1="102.6" y1="125.2" x2="89.6" y2="132.8"/><line class="pgrid" x1="89.6" y1="125.2" x2="102.6" y2="132.8"/><line class="pgrid" x1="89.6" y1="147.8" x2="89.6" y2="132.8"/><line class="pgrid" x1="83.1" y1="136.5" x2="96.1" y2="144.0"/><line class="pgrid" x1="102.6" y1="147.8" x2="102.6" y2="132.8"/><line class="pgrid" x1="109.1" y1="136.5" x2="96.1" y2="144.0"/></g><line class="pbrk" x1="96.1" y1="116.7" x2="99.8" y2="118.8"/><line class="pbrk" x1="96.1" y1="116.7" x2="92.5" y2="118.8"/><line class="pbrk" x1="79.0" y1="146.4" x2="82.6" y2="148.5"/><line class="pbrk" x1="79.0" y1="146.4" x2="79.0" y2="142.2"/><line class="pbrk" x1="79.0" y1="126.6" x2="82.6" y2="128.7"/><line class="pbrk" x1="79.0" y1="126.6" x2="82.6" y2="124.5"/><line class="pbrk" x1="79.0" y1="126.6" x2="79.0" y2="130.8"/><line class="pbrk" x1="113.3" y1="146.4" x2="109.6" y2="148.5"/><line class="pbrk" x1="113.3" y1="146.4" x2="113.3" y2="142.2"/><line class="pbrk" x1="113.3" y1="126.6" x2="109.6" y2="124.5"/><line class="pbrk" x1="113.3" y1="126.6" x2="109.6" y2="128.7"/><line class="pbrk" x1="113.3" y1="126.6" x2="113.3" y2="130.8"/><line class="pbrk" x1="96.1" y1="156.3" x2="92.5" y2="154.2"/><line class="pbrk" x1="96.1" y1="156.3" x2="99.8" y2="154.2"/><line class="pbrk" x1="96.1" y1="156.3" x2="96.1" y2="152.1"/><line class="pbrk" x1="96.1" y1="136.5" x2="92.5" y2="134.4"/><line class="pbrk" x1="96.1" y1="136.5" x2="99.8" y2="134.4"/><line class="pbrk" x1="96.1" y1="136.5" x2="96.1" y2="140.7"/><polygon class="pglass" points="122.1,150.9 96.1,165.9 96.1,137.1 122.1,122.1"/><polygon class="pglass" points="70.1,150.9 96.1,165.9 96.1,137.1 70.1,122.1"/><polygon class="pglare" points="73.3,127.5 77.9,130.2 73.3,138.9"/><line class="pscan" x1="121.1" y1="145.5" x2="96.1" y2="159.9"/><line class="pscan" x1="70.1" y1="144.9" x2="95.1" y2="159.3"/><line class="pscan" x1="121.1" y1="138.3" x2="96.1" y2="152.7"/><line class="pscan" x1="70.1" y1="137.7" x2="95.1" y2="152.1"/><line class="pscan" x1="121.1" y1="131.1" x2="96.1" y2="145.5"/><line class="pscan" x1="70.1" y1="130.5" x2="95.1" y2="144.9"/><g class="plid"><polygon class="fl" points="68.1,122.1 96.1,138.3 96.1,136.2 68.1,120.0"/><polygon class="fr" points="124.2,122.1 96.1,138.3 96.1,136.2 124.2,120.0"/><polygon class="ft" points="96.1,103.8 124.2,120.0 96.1,136.2 68.1,120.0"/></g></g><polygon class="sil" points="53.7,166.4 96.1,190.9 138.5,166.4 138.5,117.1 96.1,92.6 53.7,117.1"/></g></g><g class="el" data-at="1"><g class="holo-up"><polygon class="holo" points="220.8,145.5 116.9,205.5 116.9,151.5 220.8,91.5" style="fill:url(#exec-i-pg-x1)"/><polyline class="hedge" style="stroke:url(#exec-i-pe-x1)" points="220.8,145.5 220.8,91.5 116.9,151.5 116.9,205.5"/><line class="nshscan" x1="220.8" y1="141.3" x2="116.9" y2="201.3"/><line class="nshscan" x1="220.8" y1="134.7" x2="116.9" y2="194.7"/><line class="nshscan" x1="220.8" y1="128.1" x2="116.9" y2="188.1"/><line class="nshscan" x1="220.8" y1="121.5" x2="116.9" y2="181.5"/><line class="nshscan" x1="220.8" y1="114.9" x2="116.9" y2="174.9"/><line class="nshscan" x1="220.8" y1="108.3" x2="116.9" y2="168.3"/><line class="nshscan" x1="220.8" y1="101.7" x2="116.9" y2="161.7"/><line class="nshscan" x1="220.8" y1="95.1" x2="116.9" y2="155.1"/><polygon class="holo" points="26.0,153.0 116.9,205.5 116.9,151.5 26.0,99.0" style="fill:url(#exec-i-pg-y1)"/><polyline class="hedge" style="stroke:url(#exec-i-pe-y1)" points="26.0,153.0 26.0,99.0 116.9,151.5 116.9,205.5"/><line class="nshscan" x1="26.0" y1="148.8" x2="116.9" y2="201.3"/><line class="nshscan" x1="26.0" y1="142.2" x2="116.9" y2="194.7"/><line class="nshscan" x1="26.0" y1="135.6" x2="116.9" y2="188.1"/><line class="nshscan" x1="26.0" y1="129.0" x2="116.9" y2="181.5"/><line class="nshscan" x1="26.0" y1="122.4" x2="116.9" y2="174.9"/><line class="nshscan" x1="26.0" y1="115.8" x2="116.9" y2="168.3"/><line class="nshscan" x1="26.0" y1="109.2" x2="116.9" y2="161.7"/><line class="nshscan" x1="26.0" y1="102.6" x2="116.9" y2="155.1"/></g></g><g class="el" data-at="1"><g class="holo-up"><polygon class="holo" points="240.3,149.2 123.4,216.8 123.4,150.8 240.3,83.2" style="fill:url(#exec-o-pg-x1)"/><polyline class="hedge" style="stroke:url(#exec-o-pe-x1)" points="240.3,149.2 240.3,83.2 123.4,150.8 123.4,216.8"/><line class="nshscan" x1="240.3" y1="145.1" x2="123.4" y2="212.6"/><line class="nshscan" x1="240.3" y1="138.4" x2="123.4" y2="205.9"/><line class="nshscan" x1="240.3" y1="131.8" x2="123.4" y2="199.3"/><line class="nshscan" x1="240.3" y1="125.2" x2="123.4" y2="192.8"/><line class="nshscan" x1="240.3" y1="118.7" x2="123.4" y2="186.2"/><line class="nshscan" x1="240.3" y1="112.0" x2="123.4" y2="179.6"/><line class="nshscan" x1="240.3" y1="105.5" x2="123.4" y2="172.9"/><line class="nshscan" x1="240.3" y1="98.8" x2="123.4" y2="166.3"/><line class="nshscan" x1="240.3" y1="92.2" x2="123.4" y2="159.8"/><line class="nshscan" x1="240.3" y1="85.7" x2="123.4" y2="153.2"/><polygon class="holo" points="-58.5,111.7 123.4,216.8 123.4,150.8 -58.5,45.7" style="fill:url(#exec-o-pg-y1)"/><polyline class="hedge" style="stroke:url(#exec-o-pe-y1)" points="-58.5,111.7 -58.5,45.7 123.4,150.8 123.4,216.8"/><line class="nshscan" x1="-58.5" y1="107.5" x2="123.4" y2="212.6"/><line class="nshscan" x1="-58.5" y1="100.9" x2="123.4" y2="205.9"/><line class="nshscan" x1="-58.5" y1="94.3" x2="123.4" y2="199.3"/><line class="nshscan" x1="-58.5" y1="87.7" x2="123.4" y2="192.8"/><line class="nshscan" x1="-58.5" y1="81.1" x2="123.4" y2="186.2"/><line class="nshscan" x1="-58.5" y1="74.5" x2="123.4" y2="179.6"/><line class="nshscan" x1="-58.5" y1="67.9" x2="123.4" y2="172.9"/><line class="nshscan" x1="-58.5" y1="61.3" x2="123.4" y2="166.3"/><line class="nshscan" x1="-58.5" y1="54.7" x2="123.4" y2="159.8"/><line class="nshscan" x1="-58.5" y1="48.1" x2="123.4" y2="153.2"/></g></g><g class="el" data-at="1"><g class="obj" data-obj="nsO"><polygon class="sil" points="-63.5,114.6 123.4,222.5 245.3,152.1 245.3,80.4 58.5,-27.5 -63.5,42.9"/></g></g><g class="el" data-at="1"><g class="obj" data-obj="nsI"><polygon class="sil" points="21.0,155.9 116.9,211.3 225.8,148.4 225.8,88.6 129.9,33.2 21.0,96.1"/></g></g><g class="el" data-at="1"><g class="obj" data-obj="image"><g class="imgl l3"><polygon class="fl" points="211.7,189.8 250.7,212.2 250.7,208.7 211.7,186.2"/><polygon class="fr" points="289.7,189.8 250.7,212.2 250.7,208.7 289.7,186.2"/><polygon class="ft" points="250.7,163.7 289.7,186.2 250.7,208.7 211.7,186.2"/></g><g class="imgl l2"><polygon class="fl" points="211.7,181.7 250.7,204.2 250.7,200.6 211.7,178.1"/><polygon class="fr" points="289.7,181.7 250.7,204.2 250.7,200.6 289.7,178.1"/><polygon class="ft" points="250.7,155.6 289.7,178.1 250.7,200.6 211.7,178.1"/></g><g class="imgl l1"><polygon class="fl" points="211.7,173.6 250.7,196.1 250.7,192.4 211.7,169.9"/><polygon class="fr" points="289.7,173.6 250.7,196.1 250.7,192.4 289.7,169.9"/><polygon class="ft" points="250.7,147.4 289.7,169.9 250.7,192.4 211.7,169.9"/></g><g class="imgt"><polygon class="fl" points="211.7,165.4 250.7,187.9 250.7,184.3 211.7,161.8"/><polygon class="fr" points="289.7,165.4 250.7,187.9 250.7,184.3 289.7,161.8"/><polygon class="ft" points="250.7,139.3 289.7,161.8 250.7,184.3 211.7,161.8"/></g><polygon class="sil" points="206.7,192.6 250.7,218.0 294.7,192.6 294.7,159.0 250.7,133.6 206.7,159.0"/></g></g></g></svg><svg id="pkl" class="pkl" viewBox="-303.8 -366.5 849.0 770.8" aria-hidden="true" focusable="false"><g data-scene="run"></g><g data-scene="exec"></g></svg>
+<div class="ovl" data-scene="run" style="--vw:849.0"><span class="pline" data-at="1" data-now="1" data-pin="shell" style="left:32.450%;top:51.229%;--ux:0.000;--uy:-1.000;--k:34;--kd:64px;--kp:48px;--pgd:34px;--pgp:18px;--ang:-90.0deg" aria-hidden="true"></span><span class="pline" data-at="1" data-now="1" data-pin="unshare" style="left:40.069%;top:54.752%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:140px;--ang:-90.0deg" aria-hidden="true"></span><span class="pline" data-at="3" data-now="4" data-pin="pid1" style="left:50.168%;top:61.174%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:100px;--ang:-90.0deg" aria-hidden="true"></span><span class="pline" data-at="2" data-now="2" data-pin="nsO" style="left:60.725%;top:60.493%;--ux:0.500;--uy:-0.866;--k:34;--kd:42px;--kp:60px;--ang:-60.0deg" aria-hidden="true"></span><span class="pline" data-at="3" data-now="3" data-pin="nsI" style="left:58.430%;top:61.563%;--ux:0.000;--uy:-1.000;--k:34;--kd:40px;--kp:50px;--pgd:24px;--pgp:34px;--ang:-90.0deg" aria-hidden="true"></span><span class="pline" data-at="4" data-now="4" data-pin="image" style="left:61.949%;top:77.230%;--ux:0.000;--uy:1.000;--k:34;--kd:54px;--kp:48px;--ang:90.0deg" aria-hidden="true"></span><span class="ov name a-r plab" data-at="1" data-now="1" data-pin="shell" style="left:32.450%;top:51.229%;--ux:0.000;--uy:-1.000;--k:34;--kd:64px;--kp:48px;--pgd:34px;--pgp:18px" aria-hidden="true">your shell</span><span class="ov name a-l plab" data-at="1" data-now="1" data-pin="unshare" style="left:40.069%;top:54.752%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:140px" aria-hidden="true">unshare</span><span class="ov pid a-l plab" data-at="3" data-now="4" data-pin="pid1" style="left:50.168%;top:61.174%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:100px" aria-hidden="true"><span class="in">PID 1</span><span class="out">sleep 300</span></span><span class="ov badges b4 a-b plab" data-at="2" data-now="2" data-pin="nsO" style="left:60.725%;top:60.493%;--ux:0.500;--uy:-0.866;--k:34;--kd:42px;--kp:60px" aria-hidden="true"><span class="vh">new namespaces</span><span class="bd">user</span><span class="bd">mount</span><span class="bd">uts</span><span class="bd">ipc</span></span><span class="ov badges a-b plab" data-at="3" data-now="3" data-pin="nsI" style="left:58.430%;top:61.563%;--ux:0.000;--uy:-1.000;--k:34;--kd:40px;--kp:50px;--pgd:24px;--pgp:34px" aria-hidden="true"><span class="vh">new namespace</span><span class="bd">pid</span></span><span class="ov name a-l plab" data-at="4" data-now="4" data-pin="image" style="left:61.949%;top:77.230%;--ux:0.000;--uy:1.000;--k:34;--kd:54px;--kp:48px" aria-hidden="true">image tiny</span><span class="ov step a-t el tlab" data-at="3" data-to="3" style="left:43.819%;top:74.299%" aria-hidden="true">host PID <code>193548</code></span><button class="pin" type="button" data-at="1" data-now="1" data-pin="shell" data-obj="shell" style="left:32.450%;top:51.229%;--ux:0.000;--uy:-1.000;--k:34;--kd:64px;--kp:48px;--pgd:34px;--pgp:18px" aria-label="your shell" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="1" data-now="1" data-pin="unshare" data-obj="unshare" style="left:40.069%;top:54.752%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:140px" aria-label="unshare" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="3" data-now="4" data-pin="pid1" data-obj="pid1" style="left:50.168%;top:61.174%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:100px" aria-label="PID" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="2" data-now="2" data-pin="nsO" data-obj="nsO" style="left:60.725%;top:60.493%;--ux:0.500;--uy:-0.866;--k:34;--kd:42px;--kp:60px" aria-label="new namespacesusermountutsipc" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="3" data-now="3" data-pin="nsI" data-obj="nsI" style="left:58.430%;top:61.563%;--ux:0.000;--uy:-1.000;--k:34;--kd:40px;--kp:50px;--pgd:24px;--pgp:34px" aria-label="new namespacepid" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="4" data-now="4" data-pin="image" data-obj="image" style="left:61.949%;top:77.230%;--ux:0.000;--uy:1.000;--k:34;--kd:54px;--kp:48px" aria-label="image tiny" aria-expanded="false" tabindex="-1"></button></div>
+<div class="ovl" data-scene="exec" style="--vw:849.0"><span class="pline" data-at="1" data-now="0" data-pin="shell" style="left:35.816%;top:49.089%;--ux:0.000;--uy:-1.000;--k:34;--kd:64px;--kp:48px;--pgd:34px;--pgp:18px;--ang:-90.0deg" aria-hidden="true"></span><span class="pline" data-at="1" data-now="1" data-pin="unshare" style="left:43.436%;top:52.611%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:140px;--ang:-90.0deg" aria-hidden="true"></span><span class="pline" data-at="1" data-now="1" data-pin="pid1" style="left:53.534%;top:59.033%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:100px;--ang:-90.0deg" aria-hidden="true"></span><span class="pline" data-at="1" data-now="0" data-pin="nsO" style="left:64.091%;top:58.352%;--ux:0.500;--uy:-0.866;--k:34;--kd:42px;--kp:60px;--ang:-60.0deg" aria-hidden="true"></span><span class="pline" data-at="1" data-now="0" data-pin="nsI" style="left:61.796%;top:59.423%;--ux:0.000;--uy:-1.000;--k:34;--kd:40px;--kp:50px;--pgd:24px;--pgp:34px;--ang:-90.0deg" aria-hidden="true"></span><span class="pline" data-at="1" data-now="0" data-pin="image" style="left:65.315%;top:75.089%;--ux:0.000;--uy:1.000;--k:34;--kd:54px;--kp:48px;--ang:90.0deg" aria-hidden="true"></span><span class="pline" data-at="2" data-now="2" data-pin="nsenter" style="left:37.009%;top:56.698%;--ux:0.000;--uy:-1.000;--k:34;--kd:63px;--kp:90px;--pgd:33px;--pgp:18px;--ang:-90.0deg" aria-hidden="true"></span><span class="pline" data-at="3" data-now="3" data-pin="ps" style="left:47.108%;top:63.120%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:110px;--ang:-90.0deg" aria-hidden="true"></span><span class="ov name a-r plab" data-at="1" data-now="0" data-pin="shell" style="left:35.816%;top:49.089%;--ux:0.000;--uy:-1.000;--k:34;--kd:64px;--kp:48px;--pgd:34px;--pgp:18px" aria-hidden="true">your shell</span><span class="ov name a-l plab" data-at="1" data-now="1" data-pin="unshare" style="left:43.436%;top:52.611%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:140px" aria-hidden="true">unshare</span><span class="ov pid a-l plab" data-at="1" data-now="1" data-pin="pid1" style="left:53.534%;top:59.033%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:100px" aria-hidden="true"><span class="in">PID 1</span><span class="out">sleep 300</span></span><span class="ov badges b4 a-b plab" data-at="1" data-now="0" data-pin="nsO" style="left:64.091%;top:58.352%;--ux:0.500;--uy:-0.866;--k:34;--kd:42px;--kp:60px" aria-hidden="true"><span class="vh">new namespaces</span><span class="bd">user</span><span class="bd">mount</span><span class="bd">uts</span><span class="bd">ipc</span></span><span class="ov badges a-b plab" data-at="1" data-now="0" data-pin="nsI" style="left:61.796%;top:59.423%;--ux:0.000;--uy:-1.000;--k:34;--kd:40px;--kp:50px;--pgd:24px;--pgp:34px" aria-hidden="true"><span class="vh">new namespace</span><span class="bd">pid</span></span><span class="ov name a-l plab" data-at="1" data-now="0" data-pin="image" style="left:65.315%;top:75.089%;--ux:0.000;--uy:1.000;--k:34;--kd:54px;--kp:48px" aria-hidden="true">image tiny</span><span class="ov name a-r plab" data-at="2" data-now="2" data-pin="nsenter" style="left:37.009%;top:56.698%;--ux:0.000;--uy:-1.000;--k:34;--kd:63px;--kp:90px;--pgd:33px;--pgp:18px" aria-hidden="true">nsenter</span><span class="ov pid a-r plab" data-at="3" data-now="3" data-pin="ps" style="left:47.108%;top:63.120%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:110px" aria-hidden="true"><span class="in">PID 28</span><span class="out">ps</span></span><button class="pin" type="button" data-at="1" data-now="0" data-pin="shell" data-obj="shell" style="left:35.816%;top:49.089%;--ux:0.000;--uy:-1.000;--k:34;--kd:64px;--kp:48px;--pgd:34px;--pgp:18px" aria-label="your shell" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="1" data-now="1" data-pin="unshare" data-obj="unshare" style="left:43.436%;top:52.611%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:140px" aria-label="unshare" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="1" data-now="1" data-pin="pid1" data-obj="pid1" style="left:53.534%;top:59.033%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:100px" aria-label="PID" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="1" data-now="0" data-pin="nsO" data-obj="nsO" style="left:64.091%;top:58.352%;--ux:0.500;--uy:-0.866;--k:34;--kd:42px;--kp:60px" aria-label="new namespacesusermountutsipc" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="1" data-now="0" data-pin="nsI" data-obj="nsI" style="left:61.796%;top:59.423%;--ux:0.000;--uy:-1.000;--k:34;--kd:40px;--kp:50px;--pgd:24px;--pgp:34px" aria-label="new namespacepid" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="1" data-now="0" data-pin="image" data-obj="image" style="left:65.315%;top:75.089%;--ux:0.000;--uy:1.000;--k:34;--kd:54px;--kp:48px" aria-label="image tiny" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="2" data-now="2" data-pin="nsenter" data-obj="nsenter" style="left:37.009%;top:56.698%;--ux:0.000;--uy:-1.000;--k:34;--kd:63px;--kp:90px;--pgd:33px;--pgp:18px" aria-label="nsenter" aria-expanded="false" tabindex="-1"></button><button class="pin" type="button" data-at="3" data-now="3" data-pin="ps" data-obj="ps" style="left:47.108%;top:63.120%;--ux:0.000;--uy:-1.000;--k:34;--kd:54px;--kp:110px" aria-label="PID" aria-expanded="false" tabindex="-1"></button></div>
+</figure>
+</div>
+<div class="nav">
+<button class="play" id="pp" type="button" aria-label="Play"></button>
+<ol class="steps" id="steps" aria-label="Steps"></ol>
+</div>
+<div class="bar" aria-hidden="true"><i id="timer"></i></div>
+<div class="legend" id="legend" role="group" aria-label="Kinds of packet. Select one to highlight it."></div>
+<div class="cap" id="cap"><p class="cap-k" id="ck"></p><h2 id="ct"></h2><p id="cd"></p></div>
+<div class="sr-only" id="live" aria-live="polite"></div>
+</section>
+<p class="note">The process numbers are from one run of socker in WSL; yours will differ.</p>
+</main>
+<script>
+/* Content layer of the "Namespaces" diagram (round 9, 2026-12-09). The plan, the cast and the source of every fact
+   are in PLAN.md beside this file: the numbers are from one measured run in WSL (socker run -d --name web tiny sleep
+   300, then socker exec web ps); the function names are socker's (sock_run, container_create, run_detached, main's
+   _init case, container_init, sock_exec). Every step names the function that does it. */
+var TABS = {run: 'socker run', exec: 'socker exec'};
+var HINT = ' Hover over, tap or focus a dot to see what it names.';
+var modes = {
+ run: {steps: [
+  {n: 'Start', t: 'socker starts unshare', d: 'Your shell runs <code>socker run -d --name web tiny sleep 300</code>. <code>sock_run</code> makes the container\'s folder with <code>container_create</code> and builds one <code>unshare</code> command, and <code>run_detached</code> starts it and writes its process number to the container\'s <code>pid</code> file. Like every process, <code>unshare</code> starts in the host\'s namespaces.'},
+  {n: 'Namespaces', t: 'unshare makes four namespaces', d: 'The command is <code>unshare --user --map-root-user --pid --uts --ipc --mount --fork --kill-child -- socker _init ROOTFS DIR sleep 300</code>. <code>unshare</code> makes new user, uts, ipc and mount namespaces and moves itself into them. The user namespace comes first, because it owns the others: your user is root inside it, so none of this needs <code>sudo</code>.'},
+  {n: 'PID 1', t: 'Its child runs socker _init as PID 1', d: '<code>--pid</code> makes a pid namespace for <code>unshare</code>\'s children only, and <code>--fork</code> starts one there: PID 1 inside, <code>193548</code> on the host. The child runs socker again with the internal command <code>_init</code>, which <code>main</code> hands to <code>container_init</code>; it checks that it is PID 1.'},
+  {n: 'Root', t: 'container_init mounts the image and runs the command', d: '<code>container_init</code> mounts an overlay: the image\'s <code>rootfs</code> below and the container\'s own <code>upper</code> folder above, then <code>/proc</code> and <code>/dev</code>, and <code>pivot_root</code> makes it <code>/</code>. Then <code>exec sleep 300</code>: the command takes PID 1\'s place.'},
+  {n: 'Overview', t: 'The whole run', d: 'The container is one host process, PID 1 inside, in five new namespaces, on the image\'s files. <code>unshare</code>, its parent, stands in four of them and shares its colour. The network stays the host\'s with the default <code>--net host</code>.' + HINT}]},
+ exec: {steps: [
+  {n: 'Find PID 1', t: 'socker finds the container\'s first process', d: '<code>sock_exec</code> reads the container\'s <code>pid</code> file, which names <code>unshare</code>. <code>unshare</code> is outside the pid namespace, so joining it would leave the command outside too: <code>pgrep -o -P</code> finds its oldest child, PID 1, instead.'},
+  {n: 'Join', t: 'nsenter joins the namespaces', d: '<code>sock_exec</code> ends with <code>exec env -i ... nsenter -t</code> PID 1 <code>-U -m -u -i -p</code>, so socker\'s process becomes <code>nsenter</code>. It joins the user namespace first, which makes it root there, then the mount, uts, ipc and pid namespaces that user namespace owns. Like <code>unshare</code>, <code>nsenter</code> itself stays in the host\'s pid namespace.'},
+  {n: 'ps inside', t: 'ps runs inside as PID 28', d: '<code>nsenter</code> starts a child, born in the pid namespace, which runs <code>ps</code> as PID 28 with only <code>PATH</code> and <code>HOME</code> set (<code>env -i</code>). <code>ps</code> lists PID 1 and itself, and nothing of the host.'},
+  {n: 'Overview', t: 'The whole exec', d: '<code>unshare</code> and <code>nsenter</code> stand in four of the new namespaces, and their children in all five. A process and the child it starts share a colour: <code>unshare</code> and PID 1, <code>nsenter</code> and <code>ps</code>. Inside the pid namespace, the container\'s processes see only each other.' + HINT}]}
+};
+
+var PKI={"stay": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-stay\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M17.5 8.2A6.6 6.6 0 1 0 18.6 12.8M18.4 4.6v4h-4\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>", "cross": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-cross\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M12 4.5v15M4.5 12h12.5M14 8.6l3.4 3.4L14 15.4\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>", "enter": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-enter\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M13 5h6v14h-6M4 12h10M10.5 8.5L14 12l-3.5 3.5\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>", "leave": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-leave\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M13 5h6v6M19 5l-8.5 8.5M17 14.5V19H5V7h4.5\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>", "reply": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-reply\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M19 5l-8 8M11 7.5V13h5.5M17 14.5V19H5V7h4.5\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>", "block": "<svg viewBox=\"-13 -13 26 26\" aria-hidden=\"true\"><g class=\"pk k-block\" transform=\"translate(0.0,0.0)\"><g class=\"pkv\"><circle class=\"pkr\" r=\"12.5\"/><circle class=\"pkc\" r=\"10.5\"/><path class=\"pkg\" d=\"M7 12h10\" transform=\"translate(-8,-8) scale(0.667)\"/></g></g></svg>"};
+/* Behaviour layer of the live "Container network modes" diagram: tabs, steps, autoplay, pins, packet chips, the
+   caption and its live region. The scenes carry their steps as data attributes (scenes.py explains them). */
+var order = Object.keys(modes);                 // the tabs, in the order steps.js lists them
+function tabName(m) { return typeof TABS !== 'undefined' && TABS[m] ? TABS[m] : '--net ' + m; }
+var KIND_ORDER = ['stay', 'cross', 'enter', 'leave', 'reply', 'block'];
+var KW = {stay: 'stays in its network', cross: 'between containers', enter: 'a new connection from outside', leave: 'leaves the host',
+  reply: 'a reply, back into the host', block: 'blocked'};
+var mode = order[0], step = 1, playing = false, timerAnim = null;
+var $ = function (id) { return document.getElementById(id); };
+var fig = $('fig'), stage = $('stage'), tabs = $('tabs'), panel = $('panel'), list = $('steps'), timerEl = $('timer'), live = $('live');
+var reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+var qs = new URLSearchParams(location.search);
+/* the packets have their own SVG (#pkl, over the label lines); it keeps the drawing's animation clock */
+var pkl = $('pkl');
+['pauseAnimations', 'unpauseAnimations', 'setCurrentTime'].forEach(function (k) {
+  var own = stage[k].bind(stage);
+  stage[k] = function (t) { own(t); pkl[k](t); };
+});
+function syncClock() { pkl.setCurrentTime(stage.getCurrentTime()); }
+syncClock();
+window.addEventListener('load', function () { setTimeout(syncClock, 0); });     // after the SVG clocks start
+
+function N() { return modes[mode].steps.length; }
+function words(s) { return (s.t + ' ' + s.d.replace(/<[^>]+>/g, ' ')).trim().split(/\s+/).length; }
+function stepMs() { return Math.max(5000, 2500 + words(modes[mode].steps[step - 1]) * 300); }
+function roots(m) { return fig.querySelectorAll('[data-scene="' + m + '"]'); }
+function all(sel, m) {
+  var out = [];
+  roots(m || mode).forEach(function (r) { out.push.apply(out, r.querySelectorAll(sel)); });
+  return out;
+}
+
+/* ---------- pins ---------- */
+var pinState = {};      // pid -> {hover, focus, stick}
+function pinOpen(pid) { var s = pinState[pid]; return !!(s && (s.hover || s.focus || s.stick)); }
+function refreshPin(pid) {
+  var open = pinOpen(pid);
+  all('[data-pin="' + pid + '"]').forEach(function (e) {
+    e.classList.toggle('open', open);
+    if (e.classList.contains('pin')) {
+      e.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (e.dataset.obj) { all('[data-obj="' + e.dataset.obj + '"]').forEach(function (o) { o.classList.toggle('hot', open); }); }
+    }
+  });
+  fig.classList.toggle('pinopen', Object.keys(pinState).some(pinOpen));
+}
+function closePins(keepHover) {
+  Object.keys(pinState).forEach(function (pid) {
+    var s = pinState[pid];
+    s.stick = false;
+    if (!keepHover) { s.hover = false; s.focus = false; }
+    refreshPin(pid);
+  });
+}
+function wirePins() {
+  fig.querySelectorAll('.pin').forEach(function (b) {
+    var pid = b.dataset.pin;
+    pinState[pid] = {hover: false, focus: false, stick: false};
+    b.addEventListener('pointerenter', function () { pinState[pid].hover = true; refreshPin(pid); });
+    b.addEventListener('pointerleave', function () { pinState[pid].hover = false; refreshPin(pid); });
+    b.addEventListener('focus', function () { pinState[pid].focus = true; refreshPin(pid); });
+    b.addEventListener('blur', function () { pinState[pid].focus = false; refreshPin(pid); });
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var was = pinState[pid].stick;
+      Object.keys(pinState).forEach(function (q) { if (q !== pid && pinState[q].stick) { pinState[q].stick = false; refreshPin(q); } });
+      pinState[pid].stick = !was;
+      refreshPin(pid);
+    });
+  });
+  document.addEventListener('click', function () { Object.keys(pinState).forEach(function (q) { if (pinState[q].stick) { pinState[q].stick = false; refreshPin(q); } }); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closePins(false); } });      // closes hover and focus labels too (WCAG 1.4.13)
+}
+/* a label's words as it shows them: parts that are off are skipped at any depth, and the header's parts and a screen's
+   rows and the overview table's cells are kept apart by a space */
+function labelText(n) {
+  if (n.nodeType === 3) { return n.textContent; }
+  if (n.nodeType !== 1 || (n.classList.contains('part') && !n.classList.contains('on'))) { return ''; }
+  return [].map.call(n.childNodes, labelText).join(n.matches('.plab, .sh, .sb, .srow, .st') ? ' ' : '');
+}
+function syncPins() {
+  fig.querySelectorAll('.pin').forEach(function (b) {
+    var vis = b.closest('[data-scene]').classList.contains('act') && b.classList.contains('on');
+    b.tabIndex = vis ? 0 : -1;
+    b.setAttribute('aria-hidden', vis ? 'false' : 'true');
+    var lab = b.closest('.ovl').querySelector('.plab[data-pin="' + b.dataset.pin + '"]');      // its own tab's label: pin ids repeat across tabs
+    if (lab) { b.setAttribute('aria-label', labelText(lab).replace(/\s+/g, ' ').trim()); }     // eth0, then eth0 10.0.0.2
+  });
+}
+
+/* ---------- packet chips ---------- */
+function legend() {
+  var kinds = [];
+  all('.pkw.on').forEach(function (e) { if (kinds.indexOf(e.dataset.k) < 0) { kinds.push(e.dataset.k); } });
+  kinds.sort(function (a, b) { return KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b); });
+  var box = $('legend'), pf = fig.getAttribute('data-pf');
+  if (pf && kinds.indexOf(pf) < 0) { fig.removeAttribute('data-pf'); pf = null; }
+  if (box.dataset.kinds === kinds.join()) { return; }
+  box.dataset.kinds = kinds.join();
+  box.innerHTML = '';
+  kinds.forEach(function (k) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'legchip'; b.dataset.k = k;
+    b.setAttribute('aria-pressed', k === pf ? 'true' : 'false');
+    b.innerHTML = PKI[k] + '<span>' + KW[k] + '</span>';
+    b.onclick = function () {
+      var was = fig.getAttribute('data-pf') === k;
+      fig.removeAttribute('data-pf');
+      box.querySelectorAll('.legchip').forEach(function (c) { c.setAttribute('aria-pressed', 'false'); });
+      if (!was) { fig.setAttribute('data-pf', k); b.setAttribute('aria-pressed', 'true'); }
+    };
+    box.appendChild(b);
+  });
+}
+
+/* ---------- tabs and steps ---------- */
+order.forEach(function (m) {
+  var b = document.createElement('button');
+  b.className = 'tab'; b.type = 'button'; b.id = 'tab-' + m;
+  b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'panel');
+  b.textContent = tabName(m);
+  b.onclick = function () { setMode(m, true); };
+  b.onkeydown = function (e) {
+    var k = order.indexOf(mode), j = -1;
+    if (e.key === 'ArrowRight') { j = (k + 1) % order.length; } else if (e.key === 'ArrowLeft') { j = (k + order.length - 1) % order.length; }
+    if (j > -1) { e.preventDefault(); setMode(order[j], true); $('tab-' + order[j]).focus(); }
+  };
+  tabs.appendChild(b);
+});
+tabs.style.setProperty('--n', order.length);   // columns and thumb follow the tab count
+function buildSteps() {
+  list.innerHTML = '';
+  modes[mode].steps.forEach(function (s, i) {
+    var li = document.createElement('li');
+    var b = document.createElement('button');
+    var last = i === modes[mode].steps.length - 1;
+    b.type = 'button'; b.className = 'node'; b.textContent = last ? 'all' : (i + 1);
+    b.setAttribute('data-label', s.n); b.setAttribute('aria-label', 'Step ' + (i + 1) + ': ' + s.n);
+    b.onclick = function () { show(i + 1, true); };
+    li.appendChild(b); list.appendChild(li);
+  });
+}
+list.addEventListener('keydown', function (e) {
+  var k = e.key, t = step;
+  if (k === 'ArrowRight' || k === 'ArrowDown') { t = step % N() + 1; } else if (k === 'ArrowLeft' || k === 'ArrowUp') { t = (step + N() - 2) % N() + 1; }
+  else if (k === 'Home') { t = 1; } else if (k === 'End') { t = N(); } else { return; }
+  e.preventDefault(); show(t, true); list.querySelectorAll('.node')[t - 1].focus();
+});
+function clearScene(m) {
+  all('[data-at]', m).forEach(function (e) { e.classList.remove('on', 'full', 'now', 'open'); });
+  roots(m).forEach(function (r) { r.classList.remove('act'); });
+}
+function setMode(m, user) {
+  if (m !== mode) { clearScene(mode); }
+  closePins();
+  mode = m;
+  roots(m).forEach(function (r) { r.classList.add('act'); });
+  var idx = order.indexOf(m);
+  tabs.querySelector('.thumb').style.transform = 'translateX(' + (idx * 100) + '%)';
+  tabs.querySelectorAll('.tab').forEach(function (t) {
+    var sel = t.id === 'tab-' + m;
+    t.setAttribute('aria-selected', sel ? 'true' : 'false'); t.tabIndex = sel ? 0 : -1;
+  });
+  panel.setAttribute('aria-labelledby', 'tab-' + m);
+  buildSteps();
+  show(1, false);
+  syncFloat();
+  if (user) { live.textContent = tabName(m) + '. ' + stepText(); startTimer(); }
+}
+/* the floating decks (page.css, .hov): a tab that shows starts its floats afresh, the drawing's and the pins'
+   apart; one start time puts them all in one phase */
+function syncFloat() {
+  if (!document.getAnimations) { return; }
+  document.getAnimations().forEach(function (a) { if (a.animationName === 'hov' || a.animationName === 'hovy') { a.startTime = 0; } });
+}
+function stepText() { var s = modes[mode].steps[step - 1]; return 'Step ' + step + ' of ' + N() + ': ' + s.t + '. ' + s.d.replace(/<[^>]+>/g, ''); }
+var capBusy = null;
+function writeCaption(animate) {
+  var s = modes[mode].steps[step - 1], n = step;
+  var h = $('ct'), d = $('cd');
+  var apply = function () { $('ck').textContent = tabName(mode) + ' · ' + n + ' / ' + N() + ' · ' + s.n; h.textContent = s.t; d.innerHTML = s.d; };
+  if (!animate || reduce || !h.animate || document.documentElement.classList.contains('static')) { apply(); return; }
+  [h, d].forEach(function (e) { e.animate([{opacity: 1}, {opacity: 0, transform: 'translateY(-4px)'}], {duration: 110, easing: 'ease-in', fill: 'forwards'}); });
+  clearTimeout(capBusy);
+  capBusy = setTimeout(function () {
+    apply();
+    [h, d].forEach(function (e, i) {
+      e.getAnimations().forEach(function (a) { a.cancel(); });
+      e.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 360, delay: i * 50, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards'});
+    });
+  }, 110);
+}
+function show(n, user) {
+  var prev = step;
+  step = n;
+  var last = n === N();
+  all('[data-at]').forEach(function (e) {
+    var at = +e.dataset.at, to = e.dataset.to ? +e.dataset.to : 99;
+    e.classList.toggle('on', !!((n >= at && n <= to) || (e.dataset.ov && last)));
+    if (e.dataset.full) { e.classList.toggle('full', n >= +e.dataset.full); }
+    if (e.dataset.pin) { e.classList.toggle('now', !last && (e.dataset.now || String(at)).split(' ').indexOf(String(n)) > -1); }
+  });
+  closePins(true);
+  syncPins();
+  legend();
+  list.querySelectorAll('.node').forEach(function (b, i) {
+    b.classList.toggle('cur', i === n - 1); b.classList.toggle('done', i < n - 1);
+    if (i === n - 1) { b.setAttribute('aria-current', 'step'); } else { b.removeAttribute('aria-current'); }
+  });
+  writeCaption(!!user || prev !== n);
+  if (user === true) { live.textContent = stepText(); startTimer(); }
+}
+
+/* ---------- autoplay: stopped until the play button; a step lasts 2.5 s plus 0.3 s a word, at least 5 s ---------- */
+var IC_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
+var IC_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.5" width="3.6" height="13" rx="1"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1"/></svg>';
+/* A hold pauses the step's time and keeps its progress: the pointer in the picture, the caption, the controls or the
+   legend (counted per area), visible keyboard focus in one of them, or a hidden page. Pressing play drops the pointer's
+   hold until it next enters an area, so the step starts at once. */
+var holdAreas = [fig, $('cap'), document.querySelector('.nav'), $('legend')], pointerIn = [], keyFocus = false;
+function heldNow() { return pointerIn.length > 0 || keyFocus || document.hidden; }
+function syncTimer() { if (timerAnim) { if (playing && !heldNow()) { timerAnim.play(); } else { timerAnim.pause(); } } }
+function stopTimer() { if (timerAnim) { timerAnim.cancel(); timerAnim = null; } timerEl.style.transform = 'scaleX(0)'; }
+function startTimer() {                                     // a new step or tab: its full time, paused if held
+  stopTimer();
+  if (!playing || !timerEl.animate) { return; }      // reduced motion still steps when the viewer presses play
+  timerAnim = timerEl.animate([{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: stepMs(), easing: 'linear', fill: 'forwards'});
+  timerAnim.onfinish = function () { timerAnim = null; show(step % N() + 1, undefined); startTimer(); };
+  syncTimer();
+}
+function play() { playing = true; pointerIn = []; $('pp').setAttribute('aria-label', 'Pause'); $('pp').innerHTML = IC_PAUSE; if (timerAnim) { syncTimer(); } else { startTimer(); } }
+function pause() { playing = false; $('pp').setAttribute('aria-label', 'Play'); $('pp').innerHTML = IC_PLAY; syncTimer(); }
+$('pp').onclick = function () { if (playing) { pause(); } else { play(); } };
+holdAreas.forEach(function (e) {
+  e.addEventListener('pointerenter', function () { if (pointerIn.indexOf(e) < 0) { pointerIn.push(e); } syncTimer(); });
+  e.addEventListener('pointerleave', function () { var i = pointerIn.indexOf(e); if (i > -1) { pointerIn.splice(i, 1); } syncTimer(); });
+  e.addEventListener('focusin', function (ev) { keyFocus = ev.target.matches(':focus-visible'); syncTimer(); });
+  e.addEventListener('focusout', function (ev) {
+    if (!holdAreas.some(function (a) { return a.contains(ev.relatedTarget); })) { keyFocus = false; syncTimer(); }
+  });
+});
+document.addEventListener('visibilitychange', syncTimer);
+
+/* ---------- start ---------- */
+if (qs.get('static') === '1') { document.documentElement.classList.add('static'); }
+wirePins();
+var startMode = order.indexOf(qs.get('mode')) > -1 ? qs.get('mode') : order[0];
+setMode(startMode, false);
+var startStep = Math.max(1, parseInt(qs.get('step') || '1', 10) || 1);
+if (startStep > 1) { show(Math.min(startStep, N()), false); }
+if (qs.get('pins') === 'all') { Object.keys(pinState).forEach(function (p) { pinState[p].stick = true; refreshPin(p); }); }
+else if (qs.get('pin')) { var p0 = qs.get('pin'); if (pinState[p0]) { pinState[p0].stick = true; refreshPin(p0); } }
+playing = qs.get('autoplay') === '1' && !reduce;      // every diagram starts stopped; ?autoplay=1 starts it (tests, links)
+if (playing) { play(); } else { pause(); }
+if (reduce && stage.pauseAnimations) { stage.pauseAnimations(); stage.setCurrentTime(1.4); }
+
+/* Namespaces page: one label at a time (round 11). Opening a pin (hover, focus or tap) hides every other pin's
+   label and leader, the step's own included, so labels never stack and every leader can stay short. The dots stay. */
+(function () {
+  var cur = null;
+  var base = refreshPin;
+  function paint() {
+    all('.ov[data-pin], .pline[data-pin]').forEach(function (e) { e.classList.toggle('solo-off', cur !== null && e.dataset.pin !== cur); });
+  }
+  refreshPin = function (pid) {
+    if (pinOpen(pid)) { cur = pid; }
+    else if (cur === pid) { cur = Object.keys(pinState).filter(pinOpen).pop() || null; }
+    base(pid);
+    paint();
+  };
+})();
+
+</script>
+</body>
+</html>
