@@ -10,6 +10,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 // Each diagram is one self-contained page in public/diagrams/.
 const cards = [
   {
+    href: `${base}/diagrams/namespaces.html`,
+    img: namespaces,
+    title: 'Namespaces',
+    text: 'How <code>socker run</code> puts a container in new namespaces with <code>unshare</code>, and how <code>socker exec</code> joins them with <code>nsenter</code>.',
+    meta: ['run', 'exec'],
+  },
+  {
     href: `${base}/diagrams/network-modes.html`,
     img: networkModes,
     title: 'Container network modes',
@@ -22,13 +29,6 @@ const cards = [
     title: 'NAT and published ports',
     text: 'How a container on the bridge reaches the outside, and how <code>-p</code> lets traffic in.',
     meta: ['way out', 'way in'],
-  },
-  {
-    href: `${base}/diagrams/namespaces.html`,
-    img: namespaces,
-    title: 'Namespaces',
-    text: 'How <code>socker run</code> puts a container in new namespaces with <code>unshare</code>, and how <code>socker exec</code> joins them with <code>nsenter</code>.',
-    meta: ['run', 'exec'],
   },
   {
     href: `${base}/diagrams/run-map.html`,
