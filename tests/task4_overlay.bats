@@ -152,6 +152,17 @@ layers_left() {
   [ -z "$(layers_left)" ]
 }
 
+@test "an image with a tag in its folder name and a container name with a comma and a colon both run" {
+  cp -a "$SOCKER_HOME/images/tiny" "$SOCKER_HOME/images/tiny:1"
+  run "$SOCKER" run tiny:1 cat /etc/socker-image
+  rm -rf "$SOCKER_HOME/images/tiny:1"
+  [ "$status" -eq 0 ]
+  [ "$output" = "tiny-busybox" ]
+  run "$SOCKER" run --name 'a,b:c' tiny cat /etc/socker-image
+  [ "$status" -eq 0 ]
+  [ "$output" = "tiny-busybox" ]
+}
+
 @test "starting a container does not copy the image" {
   "$SOCKER" run --name small tiny sh -c 'touch /tmp/ready; sleep 2' 3>&- &
   pid=$!

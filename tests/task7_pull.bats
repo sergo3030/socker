@@ -224,6 +224,29 @@ setup() {
   [ -z "$(ls -A "$SOCKER_HOME/images")" ]
 }
 
+@test "a tag that points straight at one image manifest is pulled for this machine and refused for another" {
+  run "$SOCKER" pull "single-$(host_arch)"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$(rootfs_of "single-$(host_arch)")/etc/single")" = "$(host_arch)" ]
+  run --separate-stderr "$SOCKER" pull single-s390x
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"ERROR"* ]]
+  [[ "$stderr" == *"linux/s390x"* ]]
+  [[ "$stderr" == *"linux/$(host_arch)"* ]]
+  [ "$(ls -A "$SOCKER_HOME/images")" = "single-$(host_arch)" ]
+}
+
+@test "a whiteout deletes a file whose name has a backslash or a letter outside ASCII" {
+  run "$SOCKER" pull whquote
+  [ "$status" -eq 0 ]
+  local r
+  r="$(rootfs_of whquote)"
+  [ "$(cat "$r/etc/kept")" = "kept" ]
+  [ ! -e "$r/etc/a\\b" ]
+  [ ! -e "$r/etc/café" ]
+  [ -z "$(find "$r" -name '.wh.*')" ]
+}
+
 @test "a layer cannot write or delete outside the image folder, with .. or through a symlink" {
   local d
   for d in "$SOCKER_HOME/victim" "$SOCKER_HOME/images/victim" "$BATS_TEST_TMPDIR/victim"; do
