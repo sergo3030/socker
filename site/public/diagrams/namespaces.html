@@ -238,6 +238,15 @@
 .k .ctl .caption { font-size: 15px; line-height: 1.45; color: var(--ink-2); max-width: 34em; }
 .k .ctl .caption b { color: var(--ink); font-weight: 600; margin-right: 6px; }
 
+/* socker0 (draw.bridge, look picked 2026-12-14): the cut top edge and the raised module */
+.k .b-sl { fill: color-mix(in srgb, var(--t) 45%, var(--l)); }
+.k .b-sr { fill: color-mix(in srgb, var(--t) 45%, var(--r)); }
+.k .b-bk { fill: color-mix(in srgb, var(--t) 75%, var(--r)); }
+.k polygon.b-bk, .k polygon.b-roof { stroke: none; }
+.k .b-edge { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
+.k .b-mod { --t: #eaf3ff; --l: #a9cbf7; --r: #7fb2f3; }
+.k .b-slot { fill: none; stroke: #275ea8; stroke-width: 2; stroke-linecap: round; }
+
 /* Page layer of the live "Container network modes" diagram. The drawing's look is the kit's look.css (included
    before this file by build.py); this file is the page around it, the step states and the motion.
    Site tokens: canvas #efeee9, surface #f8f7f3, line #d9d6cc, ink #1d1b52, ink-2 #4f4d6b, cube #3d3ba6. */
