@@ -4,6 +4,7 @@ import networkModes from '../assets/diagrams/network-modes.png';
 import natPorts from '../assets/diagrams/nat-and-ports.png';
 import runMap from '../assets/diagrams/run-map.png';
 import namespaces from '../assets/diagrams/namespaces.png';
+import containerFiles from '../assets/diagrams/container-files.png';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
@@ -37,6 +38,13 @@ const cards = [
     text: 'What <code>socker run</code> creates and removes, one step at a time, at five stages of the build.',
     meta: ['5 stages', 'step by step'],
   },
+  {
+    href: `${base}/diagrams/container-files.html`,
+    img: containerFiles,
+    title: 'Container files',
+    text: 'Which files make up a container on disk, and which command writes, reads and deletes each one, from <code>run</code> to <code>rm</code>.',
+    meta: ['10 steps', 'run to rm'],
+  },
 ];
 ---
 
@@ -56,13 +64,16 @@ const cards = [
 
     <ul class="mt-14 grid grid-cols-1 gap-6 md:mt-20 md:grid-cols-2">
       {
-        cards.map((c) => (
-          <li data-card>
+        cards.map((c, i) => {
+          // an odd last card spans both columns, picture beside its text
+          const wide = i === cards.length - 1 && cards.length % 2 === 1;
+          return (
+          <li data-card class:list={[wide && 'md:col-span-2']}>
             <a
               href={c.href}
-              class="group flex h-full flex-col rounded-3xl border border-line bg-surface p-3 transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[0_24px_40px_-28px_rgba(29,27,82,0.45)]"
+              class:list={['group flex h-full flex-col rounded-3xl border border-line bg-surface p-3 transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[0_24px_40px_-28px_rgba(29,27,82,0.45)]', wide && 'md:flex-row md:items-stretch']}
             >
-              <div class="overflow-hidden rounded-2xl border border-line bg-[#f3f4f8]">
+              <div class:list={['overflow-hidden rounded-2xl border border-line bg-[#f3f4f8]', wide && 'md:w-[calc(50%-12px)] md:shrink-0']}>
                 <Image
                   src={c.img}
                   widths={[480, 800, 1200]}
@@ -72,7 +83,7 @@ const cards = [
                   class="h-auto w-full transition-transform duration-500 ease-(--ease-out-soft) group-hover:scale-[1.03]"
                 />
               </div>
-              <div class="flex flex-1 flex-col px-3 pb-3 pt-5">
+              <div class:list={['flex flex-1 flex-col px-3 pb-3 pt-5', wide && 'md:px-8 md:pt-3']}>
                 <h3 class="text-xl font-semibold tracking-tight">{c.title}</h3>
                 <p
                   class="mt-2 text-[16px] leading-relaxed text-ink-2 [&_code]:font-mono [&_code]:text-[0.9em] [&_code]:text-ink"
@@ -92,7 +103,8 @@ const cards = [
               </div>
             </a>
           </li>
-        ))
+          );
+        })
       }
     </ul>
   </div>
