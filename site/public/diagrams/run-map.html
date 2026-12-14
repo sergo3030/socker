@@ -114,25 +114,26 @@ code{font-family:var(--mono);font-size:.92em}
 .rmap code{font-family:var(--m-mono);font-size:.92em}
 @media (max-width:520px){.rmap .cap{height:300px}.rmap .cap .code{height:64px}.rmap .cap .why{height:140px}}
 /* Solid layer of the flat maps (picked 2026-12-14, board/PLAN.md round 5): the 3D diagrams' style B (solid blocks, warm stone board, no ink
-   outlines) on the flat board. Loaded last, after maps.css (and files.css), on the standalone pages only; the field
-   guide keeps the line board, since it has a dark theme. Only the look changes. Meaning stays on shape and text:
+   outlines) on the flat board. Loaded last, after maps.css (and files.css). The accent comes from the map's tokens
+   (--m-accent, --m-accent-bg) and the accent zone from --s-acc-*: the standalone pages keep violet; the field guide
+   gets teal, and this layer only in its light theme (build.py scopes it; its dark theme keeps the line board). Only the look changes. Meaning stays on shape and text:
    not yet = a dashed footprint, gone = a dotted footprint, exists = a raised white chip, doing now = a raised
    violet chip on an accent band; lights and tags as before. Stone: top #e7e2d4, sides #cfc8b5 / #b8b09b. */
 .rmap .mapwrap { border: none; background: #e7e2d4; box-shadow: 0 5px 0 #cfc8b5, 0 8px 0 #b8b09b; margin-bottom: 14px; }
 /* zones are recessed areas: a tint, edged a step darker in the same hue (no ink), so nested areas still show */
 .rmap .zr { fill: #ddd6c4; stroke: #cbc3ad; }
-.rmap .zr.acc { fill: #dcd8f1; stroke: #b9b3e2; }
+.rmap .zr.acc { fill: var(--s-acc-zone, #dcd8f1); stroke: var(--s-acc-edge, #b9b3e2); }
 .rmap .zr.off { fill: none; stroke: #b8b09b; stroke-dasharray: 5 4; }
 /* chips: a solid block with a band under it in place of the ink outline */
 .rmap .st-r .nr { fill: #fff; stroke: none; filter: drop-shadow(0 3px 0 #bdb5a0); }
-.rmap .st-w .nr { fill: #eeeefb; stroke: none; filter: drop-shadow(0 3px 0 #3d3ba6); }
+.rmap .st-w .nr { fill: var(--m-accent-bg); stroke: none; filter: drop-shadow(0 3px 0 var(--m-accent)); }
 .rmap .st-n .nr { fill: #ece8dd; stroke: #a8a08a; stroke-dasharray: 4 3; }
 .rmap .st-g .nr { fill: none; stroke: #a8a08a; stroke-dasharray: 2 3; }
 .rmap .grp.st-r .nr, .rmap .st-r.grp .nr { fill: #f1eee6; filter: drop-shadow(0 3px 0 #cfc8b5); }
-.rmap .grp.st-w .nr, .rmap .st-w.grp .nr { fill: #e6e4f6; }
+.rmap .grp.st-w .nr, .rmap .st-w.grp .nr { fill: var(--s-acc-tray, #e6e4f6); }
 /* pins and lights lose the ink too */
 .rmap .legs line { stroke: #a39b85; }
-.rmap .st-w .legs line { stroke: #3d3ba6; }
+.rmap .st-w .legs line { stroke: var(--m-accent); }
 .rmap .st-n .legs line, .rmap .st-g .legs line { stroke: #c6bfac; }
 .rmap .lamp { stroke: none; }
 .rmap .st-n .lamp { fill: #d6cfbd; }
@@ -142,7 +143,7 @@ code{font-family:var(--mono);font-size:.92em}
 .rmap .via { fill: #e7e2d4; }
 /* the legend shows the same blocks */
 .rmap .sw { border: none; background: #fff; box-shadow: 0 2px 0 #bdb5a0; }
-.rmap .sw.w { background: #eeeefb; box-shadow: 0 2px 0 #3d3ba6; }
+.rmap .sw.w { background: var(--m-accent-bg); box-shadow: 0 2px 0 var(--m-accent); }
 .rmap .sw.n { border: 1.5px dashed #a8a08a; background: #ece8dd; box-shadow: none; }
 .rmap .sw.g { border: 1.5px dotted #a8a08a; background: none; box-shadow: none; }
 /* container files map (files.css loads before this layer): idle commands are plain blocks, a file being read is a
