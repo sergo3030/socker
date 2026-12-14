@@ -110,13 +110,13 @@ function log_to_console() {
         DEBUG)   color="${COLORS[yellow]}" ;;
         WARNING) color="${COLORS[orange]}" ;;
         *)
-            echo -e "$now $line_num ${COLORS[red]}[ERROR]${COLORS[reset]} Invalid log severity: ${severity}" >&2
+            printf '%s %s %b[ERROR]%b Invalid log severity: %s\n' "$now" "$line_num" "${COLORS[red]}" "${COLORS[reset]}" "$severity" >&2
             return 1
             ;;
     esac
 
     while IFS= read -r line; do
-        echo -e "$now $line_num ${color}[${severity}]${COLORS[reset]} $line" >&2
+        printf '%s %s %b[%s]%b %s\n' "$now" "$line_num" "$color" "$severity" "${COLORS[reset]}" "$line" >&2
     done <<< "$logs"
 }
 
@@ -181,6 +181,39 @@ function pid_is_alive(){
     [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
 }
 
+# the start time of a process, in clock ticks after boot. A PID number is reused after its process ends, so the
+# number and the start time together name one process.
+function process_start_time(){
+    local pid stat
+    local -a fields
+    pid="$1"
+
+    stat="$(cat "/proc/$pid/stat" 2> /dev/null)" || return 1
+    # the second field is the command name in brackets and may hold spaces, so count the fields after it
+    read -ra fields <<< "${stat##*) }"
+    echo "${fields[19]}"
+}
+
+# writes the pid of a container's process, after its start time, so a reader that sees the pid also sees the time
+function container_write_pid(){
+    local container_dir pid
+    container_dir="$1"
+    pid="$2"
+
+    container_write_field "$container_dir" pidstart "$(process_start_time "$pid")"
+    container_write_field "$container_dir" pid "$pid"
+}
+
+function container_is_running(){
+    local container_dir pid
+    container_dir="$1"
+
+    [[ -f "$container_dir/pid" && -f "$container_dir/pidstart" ]] || return 1
+    pid="$(<"$container_dir/pid")"
+    pid_is_alive "$pid" || return 1
+    [[ "$(process_start_time "$pid")" == "$(<"$container_dir/pidstart")" ]]
+}
+
 function kill_pid(){
     local pid attempt
     pid="${1:-}"
@@ -229,11 +262,10 @@ function container_write_field(){
 }
 
 function container_status(){
-    local container_dir pid=""
+    local container_dir
     container_dir="$1"
 
-    if [[ -f "$container_dir/pid" ]]; then pid="$(<"$container_dir/pid")"; fi
-    if pid_is_alive "$pid"; then
+    if container_is_running "$container_dir"; then
         echo "running"
     elif [[ -f "$container_dir/exitcode" ]]; then
         echo "exited ($(<"$container_dir/exitcode"))"
@@ -389,7 +421,9 @@ function network_unplug_cable(){
     address="$1"
     veth="veth${address##*.}"
 
-    ! ip link show "$veth" > /dev/null 2>&1 || ip link del "$veth"
+    # the kernel removes the veth by itself once the container's network namespace is gone, which can happen at any
+    # moment after the container ends, so a link that is already gone counts as removed
+    ip link del "$veth" 2> /dev/null || ! ip link show "$veth" > /dev/null 2>&1
 }
 
 # a container holds its ports only while it has an address, so both files go together
@@ -629,7 +663,7 @@ function apply_layer(){
         elif [[ "$filename" != .wh..wh.* && "${filename#.wh.}" != "." && "${filename#.wh.}" != ".." ]]; then
             rm -rf -- "${directory:?}/${filename#.wh.}" || return 1
         fi
-    done < <(tar -tf "$layer_file")
+    done < <(tar -tf "$layer_file" --quoting-style=literal)
 
     tar -xf "$layer_file" -C "$rootfs" --no-same-owner --exclude='.wh.*' --exclude='*/.wh.*' ||
         { log_to_console "ERROR" "pull: could not unpack a layer"; return 1; }
@@ -705,6 +739,18 @@ function download_layers(){
     done
 }
 
+# the index picks the version for this machine, but a tag may also point straight at one image manifest
+function check_platform(){
+    local reference config_file arch platform
+    reference="$1"
+    config_file="$2"
+    arch="$(host_arch)"
+    platform="$(jq -r '"\(.os)/\(.architecture)"' "$config_file")"
+
+    [[ "$platform" != "linux/$arch" ]] && { log_to_console "ERROR" "pull: '$reference' is for $platform, not for linux/$arch"; return 1; }
+    return 0
+}
+
 function download_image(){
     local reference repository tag work_dir
     reference="$1"
@@ -715,6 +761,7 @@ function download_image(){
     get_token "$repository" || return 1
     download_manifest "$reference" "$repository" "$tag" "$work_dir" || return 1
     download_config "$repository" "$work_dir" || return 1
+    check_platform "$reference" "$work_dir/config.json" || return 1
     download_layers "$repository" "$work_dir" || return 1
 }
 
@@ -758,7 +805,8 @@ function sock_pull(){
     fi
 
     rm -f "$work_dir/index.json"
-    mv -T "$work_dir" "$IMAGES_DIR/$local_name"
+    mv -T "$work_dir" "$IMAGES_DIR/$local_name" 2> /dev/null ||
+        { remove_dir "$work_dir"; log_to_console "ERROR" "pull: image '$local_name' already exists (another pull finished first)"; return 1; }
     echo "$local_name"
 }
 
@@ -826,6 +874,18 @@ function container_write_resolv(){
     printf 'nameserver %s\n' "${servers[@]}" > "$etc_dir/resolv.conf"
 }
 
+# overlayfs splits its options at ',' and lowerdir at ':', so a path is passed with '\', ':' and ',' escaped.
+# An image pulled with a tag has a ':' in its folder name, and a container name may hold a ','.
+function overlay_path(){
+    local path
+    path="$1"
+
+    path="${path//\\/\\\\}"
+    path="${path//:/\\:}"
+    path="${path//,/\\,}"
+    echo "$path"
+}
+
 function container_init(){
     local rootfs node container_dir net
     local -a cmd
@@ -846,7 +906,7 @@ function container_init(){
     mkdir "${layers[work]}"
     mkdir "${layers[merged]}"
 
-    mount -t overlay overlay -o lowerdir="${layers[lower]}",upperdir="${layers[upper]}",workdir="${layers[work]}",userxattr "${layers[merged]}"
+    mount -t overlay overlay -o "lowerdir=$(overlay_path "${layers[lower]}"),upperdir=$(overlay_path "${layers[upper]}"),workdir=$(overlay_path "${layers[work]}"),userxattr" "${layers[merged]}"
     mount -t proc proc "${layers[merged]}/proc"
     mount -t tmpfs -o mode=755 tmpfs "${layers[merged]}/dev"
     for node in null zero random urandom tty; do
@@ -981,7 +1041,7 @@ function check_ports(){
 }
 
 function run_detached(){
-    local name container_dir net child
+    local name container_dir net child supervisor
     local -a unshare_cmd
     name="$1"
     container_dir="$2"
@@ -993,16 +1053,19 @@ function run_detached(){
         trap '' HUP
         "${unshare_cmd[@]}" > "$container_dir/log" 2>&1 < /dev/null &
         unshare_pid=$!
-        container_write_field "$container_dir" pid "$unshare_pid"
+        container_write_pid "$container_dir" "$unshare_pid"
         wait "$unshare_pid" || exit_code=$?
         network_disconnect "$name" "$container_dir" || true
         container_write_field "$container_dir" exitcode "$exit_code"
     ) > /dev/null 2>&1 < /dev/null &
+    supervisor=$!
 
     container_wait_for_pid "$container_dir" || { log_to_console "ERROR" "run: the container did not start within 5 seconds"; remove_dir "$container_dir"; return 1; }
     child="$(<"$container_dir/pid")"
     if [[ "$net" == bridge ]]; then
-        network_connect "$child" "$name" "$container_dir" || { container_discard "$child" "$name" "$container_dir"; return 1; }
+        # the supervisor would also clean up when the container ends, so it is stopped first and only discard cleans up
+        network_connect "$child" "$name" "$container_dir" ||
+            { kill_pid "$supervisor"; container_discard "$child" "$name" "$container_dir"; return 1; }
     fi
     echo "$name"
 }
@@ -1021,7 +1084,7 @@ function run_foreground(){
 
     "${unshare_cmd[@]}" <&0 &
     pid=$!
-    container_write_field "$container_dir" pid "$pid"
+    container_write_pid "$container_dir" "$pid"
     if [[ "$net" == bridge ]]; then
         network_connect "$pid" "$name" "$container_dir" || { trap - TERM HUP INT; container_discard "$pid" "$name" "$container_dir"; return 1; }
     fi

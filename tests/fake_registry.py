@@ -120,6 +120,12 @@ class Builder:
         self.write('%s/%s/manifests/%s' % (REPO, name, digest), manifest)
         return digest
 
+    def single(self, name, layers, arch):
+        """A tag that points straight at one image manifest, with no index around it."""
+        digest = self.platform_manifest(name, layers, arch)
+        with open(os.path.join(self.out, '%s/%s/manifests/%s' % (REPO, name, digest)), 'rb') as handle:
+            self.write('%s/%s/manifests/latest' % (REPO, name), handle.read())
+
     def image(self, name, layers, tags, corrupt_first=False, corrupt_config=False):
         entries = []
         for arch in ('amd64', 'arm64'):
@@ -156,6 +162,17 @@ def build(out_dir, base_rootfs, victim_dir):
         ('file', './old/c', 'c\n'),
     ])
     b.image('multi', [layer1, layer2, layer3], ['latest', '1.0'])
+
+    # whiteouts of names that tar lists with escapes unless it is told not to
+    b.image('whquote', [
+        tar_gz([('file', './etc/kept', 'kept\n'), ('file', './etc/a\\b', 'x\n'),
+                ('file', './etc/caf\u00e9', 'x\n')], base_rootfs),
+        tar_gz([('file', './etc/.wh.a\\b', ''), ('file', './etc/.wh.caf\u00e9', '')]),
+    ], ['latest'])
+
+    # tags that point straight at one image manifest: one for each machine the tests run on, and one for none
+    for arch in ('amd64', 'arm64', 's390x'):
+        b.single('single-' + arch, [tar_gz([('file', './etc/single', arch + '\n')], base_rootfs)], arch)
 
     b.image('badblob', [tar_gz([('file', './etc/x', 'x\n')], base_rootfs)], ['latest'], corrupt_first=True)
 

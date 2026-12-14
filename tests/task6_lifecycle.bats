@@ -352,6 +352,33 @@ LONG='touch /tmp/ready; sleep 300'
   done
 }
 
+@test "a pid file whose number now belongs to another process is stale, and rm -f leaves that process alone" {
+  local other name
+  sleep 300 3>&- &
+  other=$!
+  # reused: the start time does not match; legacy: no start time was recorded
+  for name in reused legacy; do
+    mkdir -p "$(dir_of "$name")"
+    echo "$other" >"$(dir_of "$name")/pid"
+  done
+  echo 1 >"$(dir_of reused)/pidstart"
+  run "$SOCKER" ps -a
+  [[ "$(grep -w reused <<< "$output")" == *stale* ]]
+  [[ "$(grep -w legacy <<< "$output")" == *stale* ]]
+  run "$SOCKER" rm -f reused legacy
+  [ "$status" -eq 0 ]
+  [ ! -e "$(dir_of reused)" ]
+  [ ! -e "$(dir_of legacy)" ]
+  kill -0 "$other"
+  kill "$other"
+}
+
+@test "an error message prints a name as it was given, backslashes included" {
+  run --separate-stderr "$SOCKER" rm 'a\cb'
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"'a\\cb'"* ]]
+}
+
 @test "a run killed with KILL leaves a container that ps shows as running, then stale, and rm removes it" {
   start_foreground orphan tiny sh -c "$LONG"
   wait_for_path "$(dir_of orphan)/upper/tmp/ready"
