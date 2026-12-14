@@ -217,7 +217,9 @@ code{font-family:var(--mono);font-size:.92em}
 
   window.rmapCreate = function (host, cfg) {
     var id = ++uid;
-    var steps = cfg.steps, cur = 0, timer = null;
+    var steps = cfg.steps, cur = 0, playing = false, done = 0, last = 0, raf = 0, holds = [], keyFocus = false;
+    var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var qs = new URLSearchParams(location.search);
     var TG = {}, tk;
     for (tk in TAG) { if (Object.prototype.hasOwnProperty.call(TAG, tk)) { TG[tk] = TAG[tk]; } }
     for (tk in (cfg.tags || {})) { if (Object.prototype.hasOwnProperty.call(cfg.tags, tk)) { TG[tk] = cfg.tags[tk]; } }
@@ -241,9 +243,9 @@ code{font-family:var(--mono);font-size:.92em}
       return b;
     }
     var bFirst = button('First step', ICON.first), bPrev = button('Previous step', ICON.prev);
-    var bPlay = button('Play or pause', ICON.play), bNext = button('Next step', ICON.next);
+    var bPlay = button('Play', ICON.play), bNext = button('Next step', ICON.next);
     var sl = h('input', '', ctl);
-    sl.type = 'range'; sl.min = 0; sl.max = steps.length - 1; sl.value = 0; sl.step = 1;
+    sl.type = 'range'; sl.min = 0; sl.max = steps.length - 1; sl.value = 0; sl.step = 'any';
     sl.setAttribute('aria-label', 'Step');
 
     var wrap = h('div', 'mapwrap', host);
@@ -334,6 +336,7 @@ code{font-family:var(--mono);font-size:.92em}
         if (m === 'r' || m === 'b') { e.setAttribute('marker-start', 'url(#' + mid + ')'); } else { e.removeAttribute('marker-start'); }
       });
       sl.value = i;
+      done = 0;
     }
 
     // The caption box must never clip and never change size while stepping. So measure the longest
@@ -361,30 +364,52 @@ code{font-family:var(--mono);font-size:.92em}
     });
     if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
 
+    // Playback, as on the 3D diagrams: stopped until play, then it loops. A step lasts 2.5 s plus 0.3 s a word of
+    // its title and explanation, at least 5 s. A hold (the pointer or visible keyboard focus in the map's parts, or a
+    // hidden page) pauses the step and keeps its progress; pressing play drops the pointer's hold.
+    function dur(i) { return Math.max(5000, 2500 + (steps[i].t + ' ' + steps[i].w).trim().split(/\s+/).length * 300); }
+    function held() { return holds.length > 0 || keyFocus || document.hidden; }
+    function tick(now) {
+      raf = 0;
+      if (!playing) { return; }
+      if (last && !held()) { done += now - last; }
+      last = now;
+      if (done >= dur(cur)) { render((cur + 1) % steps.length); } else if (!reduce) { sl.value = cur + done / dur(cur); }
+      raf = requestAnimationFrame(tick);
+    }
     function stop() {
-      if (timer) { clearInterval(timer); timer = null; }
-      bPlay.innerHTML = ICON.play;
+      playing = false;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      bPlay.innerHTML = ICON.play; bPlay.setAttribute('aria-label', 'Play');
     }
     function play() {
-      if (cur >= steps.length - 1) { render(0); }
-      bPlay.innerHTML = ICON.pause;
-      timer = setInterval(function () {
-        if (cur >= steps.length - 1) { stop(); return; }
-        render(cur + 1);
-      }, 4200);
+      playing = true; holds = []; last = 0;
+      bPlay.innerHTML = ICON.pause; bPlay.setAttribute('aria-label', 'Pause');
+      if (!raf) { raf = requestAnimationFrame(tick); }
     }
-    function autoplay() {
+    function autoplay() {                            // a shown map: playing only when the address asks (tests, links)
       if (!fitted) { fit(); }
-      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (reduce) { return; }
-      setTimeout(function () { if (cur === 0 && !timer && host.offsetParent !== null) { play(); } }, 1200);
+      if (qs.get('autoplay') === '1' && !reduce && !playing && host.offsetParent !== null) { play(); }
     }
+    [zs, cap, ctl, wrap, leg].forEach(function (e) {
+      e.addEventListener('pointerenter', function () { if (holds.indexOf(e) < 0) { holds.push(e); } });
+      e.addEventListener('pointerleave', function () { var k = holds.indexOf(e); if (k > -1) { holds.splice(k, 1); } });
+      e.addEventListener('focusin', function (ev) { keyFocus = ev.target.matches(':focus-visible'); });
+      e.addEventListener('focusout', function (ev) { if (!host.contains(ev.relatedTarget)) { keyFocus = false; } });
+    });
+    document.addEventListener('visibilitychange', function () { last = 0; });
 
-    bFirst.onclick = function () { stop(); render(0); };
-    bPrev.onclick = function () { stop(); if (cur > 0) { render(cur - 1); } };
-    bNext.onclick = function () { stop(); if (cur < steps.length - 1) { render(cur + 1); } };
-    bPlay.onclick = function () { if (timer) { stop(); } else { play(); } };
-    sl.oninput = function () { stop(); render(parseInt(sl.value, 10)); };
+    bFirst.onclick = function () { render(0); };
+    bPrev.onclick = function () { render((cur + steps.length - 1) % steps.length); };
+    bNext.onclick = function () { render((cur + 1) % steps.length); };
+    bPlay.onclick = function () { if (playing) { stop(); } else { play(); } };
+    sl.oninput = function () { render(Math.round(+sl.value)); };
+    sl.onkeydown = function (e) {                    // whole steps from the keyboard, though the slider moves smoothly
+      var to = { ArrowRight: cur + 1, ArrowUp: cur + 1, ArrowLeft: cur - 1, ArrowDown: cur - 1, Home: 0, End: steps.length - 1 }[e.key];
+      if (to === undefined) { return; }
+      e.preventDefault();
+      render(Math.max(0, Math.min(steps.length - 1, to)));
+    };
 
     render(0);
     fit();
