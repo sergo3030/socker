@@ -176,6 +176,16 @@ wait_scopes_gone() {
   done
 }
 
+@test "an empty value is refused like a missing one, and nothing is created" {
+  for opt in --memory -m --pids --cpus --name -n --net --publish -p; do
+    run --separate-stderr "$SOCKER" run "$opt" "" tiny true
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"run: $opt needs a value"* ]]
+    [ -z "$output" ]
+    [ -z "$(ls -A "$SOCKER_HOME/containers" 2>/dev/null)" ]
+  done
+}
+
 @test "a value that is not a positive number is refused, and nothing is created" {
   for pair in "--memory abc" "--memory 0" "--memory -5" "--memory 12x" "--memory 1.5g" "--pids 0" "--pids abc" "--pids 3.5"; do
     opt="${pair%% *}"

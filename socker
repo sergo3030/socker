@@ -422,7 +422,7 @@ function container_bring_up_interfaces(){
     ip link set lo up
     [[ "$net" == bridge ]] || return 0
     until ip link show eth0 > /dev/null 2>&1; do
-        (( ++attempt <= 100 )) || { log_to_console "ERROR" "_init: the network cable never arrived"; return 1; }
+        (( ++attempt > 100 )) && { log_to_console "ERROR" "_init: the network cable never arrived"; return 1; }
         sleep 0.1
     done
     address="$(<"$container_dir/ip")"
@@ -446,14 +446,14 @@ function sock_exec(){
     done
 
     name="${1:-}"
-    [[ -n "$name" ]] || { log_to_console "ERROR" "exec: needs a container name. Usage: ./socker exec [OPTIONS] NAME COMMAND [ARG...]"; return 1; }
+    [[ -z "$name" ]] && { log_to_console "ERROR" "exec: needs a container name. Usage: ./socker exec [OPTIONS] NAME COMMAND [ARG...]"; return 1; }
     cmd=("${@:2}")
-    [[ ${#cmd[@]} -gt 0 ]] || { log_to_console "ERROR" "exec: missing command. Usage: ./socker exec [OPTIONS] NAME COMMAND [ARG...]"; return 1; }
+    [[ ${#cmd[@]} -eq 0 ]] && { log_to_console "ERROR" "exec: missing command. Usage: ./socker exec [OPTIONS] NAME COMMAND [ARG...]"; return 1; }
 
-    [[ "$name" != */* && "$name" != .* ]] || { log_to_console "ERROR" "exec: invalid container name '$name'"; return 1; }
+    [[ "$name" == */* || "$name" == .* ]] && { log_to_console "ERROR" "exec: invalid container name '$name'"; return 1; }
     container_dir="$CONTAINERS_DIR/$name"
-    [[ -d "$container_dir" ]] || { log_to_console "ERROR" "exec: no such container '$name'"; return 1; }
-    [[ "$(container_status "$container_dir")" == running ]] || { log_to_console "ERROR" "exec: container '$name' is not running"; return 1; }
+    [[ ! -d "$container_dir" ]] && { log_to_console "ERROR" "exec: no such container '$name'"; return 1; }
+    [[ "$(container_status "$container_dir")" != running ]] && { log_to_console "ERROR" "exec: container '$name' is not running"; return 1; }
 
     require_tools exec nsenter pgrep || return 1
 
@@ -500,15 +500,15 @@ function sock_logs(){
             -h | --help) usage "$0" logs; return 0 ;;
             -*) log_to_console "ERROR" "logs: unknown option $1"; return 1 ;;
             *)
-                [[ -z "$name" ]] || { log_to_console "ERROR" "logs: takes one container name"; return 1; }
+                [[ -n "$name" ]] && { log_to_console "ERROR" "logs: takes one container name"; return 1; }
                 name="$1"; shift ;;
         esac
     done
-    [[ -n "$name" ]] || { log_to_console "ERROR" "logs: needs a container name. Usage: ./socker logs [-f] NAME"; return 1; }
-    [[ "$name" != */* && "$name" != .* ]] || { log_to_console "ERROR" "logs: invalid container name '$name'"; return 1; }
+    [[ -z "$name" ]] && { log_to_console "ERROR" "logs: needs a container name. Usage: ./socker logs [-f] NAME"; return 1; }
+    [[ "$name" == */* || "$name" == .* ]] && { log_to_console "ERROR" "logs: invalid container name '$name'"; return 1; }
     dir="$CONTAINERS_DIR/$name"
-    [[ -d "$dir" ]] || { log_to_console "ERROR" "logs: no such container '$name'"; return 1; }
-    [[ -f "$dir/log" ]] || { log_to_console "ERROR" "logs: '$name' has no log, only containers started with -d have one"; return 1; }
+    [[ ! -d "$dir" ]] && { log_to_console "ERROR" "logs: no such container '$name'"; return 1; }
+    [[ ! -f "$dir/log" ]] && { log_to_console "ERROR" "logs: '$name' has no log, only containers started with -d have one"; return 1; }
     if (( follow )) && [[ "$(container_status "$dir")" == running ]]; then
         tail -n +1 -f --pid="$(<"$dir/pid")" "$dir/log"
     else
@@ -620,7 +620,7 @@ function apply_layer(){
 
         parent="${entry%"$filename"}"
         directory="$(realpath -m -- "$rootfs_real/$parent")"
-        [[ "$directory" == "$rootfs_real" || "$directory" == "$rootfs_real"/* ]] || { log_to_console "ERROR" "pull: a layer points outside the image: $entry"; return 1; }
+        [[ "$directory" != "$rootfs_real" && "$directory" != "$rootfs_real"/* ]] && { log_to_console "ERROR" "pull: a layer points outside the image: $entry"; return 1; }
 
         if [[ "$filename" == ".wh..wh..opq" ]]; then
             if [[ -d "$directory" ]]; then
@@ -647,7 +647,7 @@ function fetch_and_verify(){
     digest_is_valid "$digest" || { log_to_console "ERROR" "pull: the registry sent a bad digest for $label: $digest"; return 1; }
     url="$SOCKER_REGISTRY/v2/$repository/$kind/$digest"
     registry_fetch "$url" "$output_file" "$accept_types" || exit_code=$?
-    [[ $exit_code -ne 44 ]] || { log_to_console "ERROR" "pull: not found: $url"; return 1; }
+    [[ $exit_code -eq 44 ]] && { log_to_console "ERROR" "pull: not found: $url"; return 1; }
     [[ $exit_code -eq 0 ]] || return 1
     check_digest "$output_file" "$digest" "$label"
 }
@@ -665,12 +665,12 @@ function download_manifest(){
 
     exit_code=0
     registry_fetch "$SOCKER_REGISTRY/v2/$repository/manifests/$tag" "$index_file" "$MANIFEST_ACCEPT" || exit_code=$?
-    [[ $exit_code -ne 44 ]] || { log_to_console "ERROR" "pull: image '$reference' not found in the registry"; return 1; }
+    [[ $exit_code -eq 44 ]] && { log_to_console "ERROR" "pull: image '$reference' not found in the registry"; return 1; }
     [[ $exit_code -eq 0 ]] || return 1
 
     if jq -e '.manifests' "$index_file" > /dev/null 2>&1; then
         manifest_digest="$(jq -r --arg arch "$arch" '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch)][0].digest // empty' "$index_file")"
-        [[ -n "$manifest_digest" ]] || { log_to_console "ERROR" "pull: '$reference' has no version for linux/$arch"; return 1; }
+        [[ -z "$manifest_digest" ]] && { log_to_console "ERROR" "pull: '$reference' has no version for linux/$arch"; return 1; }
         fetch_and_verify "$repository" manifests "$manifest_digest" "$manifest_file" "the manifest" "$MANIFEST_ACCEPT" || return 1
     else
         cp "$index_file" "$manifest_file" || return 1
@@ -696,7 +696,7 @@ function download_layers(){
     layer_file="$work_dir/layer.tar"
 
     mapfile -t layer_digests < <(jq -r '.layers[].digest' "$work_dir/manifest.json")
-    [[ ${#layer_digests[@]} -gt 0 ]] || { log_to_console "ERROR" "pull: the manifest lists no layers"; return 1; }
+    [[ ${#layer_digests[@]} -eq 0 ]] && { log_to_console "ERROR" "pull: the manifest lists no layers"; return 1; }
     mkdir "$work_dir/rootfs" || return 1
     for layer_digest in "${layer_digests[@]}"; do
         fetch_and_verify "$repository" blobs "$layer_digest" "$layer_file" "a layer" || return 1
@@ -726,23 +726,23 @@ function sock_pull(){
             -h | --help) usage "$0" pull; return 0 ;;
             -*) log_to_console "ERROR" "pull: unknown option $1"; return 1 ;;
             *)
-                [[ -z "$reference" ]] || { log_to_console "ERROR" "pull: takes one image"; return 1; }
+                [[ -n "$reference" ]] && { log_to_console "ERROR" "pull: takes one image"; return 1; }
                 reference="$1"; shift ;;
         esac
     done
-    [[ -n "$reference" ]] || { log_to_console "ERROR" "pull: image must be specified. Usage: ./socker pull IMAGE[:TAG]"; return 1; }
+    [[ -z "$reference" ]] && { log_to_console "ERROR" "pull: image must be specified. Usage: ./socker pull IMAGE[:TAG]"; return 1; }
 
     image_name="${reference%%:*}"
     tag="latest"
     [[ "$reference" != *:* ]] || tag="${reference#*:}"
-    [[ "$image_name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { log_to_console "ERROR" "pull: invalid image name '$reference'. Only official images are supported: NAME or NAME:TAG"; return 1; }
-    [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] || { log_to_console "ERROR" "pull: invalid tag in '$reference'"; return 1; }
+    [[ ! "$image_name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] && { log_to_console "ERROR" "pull: invalid image name '$reference'. Only official images are supported: NAME or NAME:TAG"; return 1; }
+    [[ ! "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] && { log_to_console "ERROR" "pull: invalid tag in '$reference'"; return 1; }
 
     require_tools pull curl jq tar sha256sum || return 1
 
     local_name="$image_name"
     [[ "$tag" == "latest" ]] || local_name="$image_name:$tag"
-    [[ ! -e "$IMAGES_DIR/$local_name" ]] || { log_to_console "ERROR" "pull: image '$local_name' already exists"; return 1; }
+    [[ -e "$IMAGES_DIR/$local_name" ]] && { log_to_console "ERROR" "pull: image '$local_name' already exists"; return 1; }
 
     work_dir="$IMAGES_DIR/.tmp-$local_name.$$"
     mkdir "$work_dir"
@@ -773,7 +773,7 @@ function sock_rm(){
             *) names+=("$1"); shift ;;
         esac
     done
-    [[ ${#names[@]} -gt 0 ]] || { log_to_console "ERROR" "rm: needs a container name. Usage: ./socker rm [-f] NAME..."; return 1; }
+    [[ ${#names[@]} -eq 0 ]] && { log_to_console "ERROR" "rm: needs a container name. Usage: ./socker rm [-f] NAME..."; return 1; }
     for name in "${names[@]}"; do
         if [[ "$name" == */* || "$name" == .* ]]; then
             log_to_console "ERROR" "rm: invalid container name '$name'"; exit_code=1; continue
@@ -820,7 +820,7 @@ function container_write_resolv(){
     fi
     merged_real="$(realpath "$merged")"
     etc_dir="$(realpath -m -- "$merged/etc")"
-    [[ "$etc_dir" == "$merged_real"/* ]] || { log_to_console "ERROR" "_init: /etc of the image leads outside the image, so resolv.conf is not written"; return 1; }
+    [[ "$etc_dir" != "$merged_real"/* ]] && { log_to_console "ERROR" "_init: /etc of the image leads outside the image, so resolv.conf is not written"; return 1; }
     mkdir -p "$etc_dir"
     rm -f "$etc_dir/resolv.conf"
     printf 'nameserver %s\n' "${servers[@]}" > "$etc_dir/resolv.conf"
@@ -830,8 +830,8 @@ function container_init(){
     local rootfs node container_dir net
     local -a cmd
 
-    [[ $$ -eq 1 ]] || { log_to_console "ERROR" "_init is internal, use: socker run IMAGE COMMAND"; return 1; }
-    [[ $# -ge 3 ]] || { log_to_console "ERROR" "_init needs ROOTFS CONTAINER_DIR COMMAND..."; return 1; }
+    [[ $$ -ne 1 ]] && { log_to_console "ERROR" "_init is internal, use: socker run IMAGE COMMAND"; return 1; }
+    [[ $# -lt 3 ]] && { log_to_console "ERROR" "_init needs ROOTFS CONTAINER_DIR COMMAND..."; return 1; }
     rootfs="$1"
     container_dir="$2"
     cmd=("${@:3}")
@@ -918,11 +918,11 @@ function build_cgroup_scope(){
     [[ -n "$memory" && ! "$memory" =~ ^[1-9][0-9]*[kKmMgG]?$ ]] && { log_to_console "ERROR" "run: --memory needs a size such as 20m, got '$memory'"; return 1; }
     [[ -n "$pids" && ! "$pids" =~ ^[1-9][0-9]*$ ]] && { log_to_console "ERROR" "run: --pids needs a whole number above 0, got '$pids'"; return 1; }
     if [[ -n "$cpus" ]]; then
-        [[ "$cpus" =~ ^([0-9]+)(\.([0-9]+))?$ ]] || { log_to_console "ERROR" "run: --cpus needs a number such as 0.5, got '$cpus'"; return 1; }
+        [[ ! "$cpus" =~ ^([0-9]+)(\.([0-9]+))?$ ]] && { log_to_console "ERROR" "run: --cpus needs a number such as 0.5, got '$cpus'"; return 1; }
         whole="${BASH_REMATCH[1]}"
         frac="${BASH_REMATCH[3]:-}00"
         cpus_pct=$((10#$whole * 100 + 10#${frac:0:2}))
-        (( cpus_pct > 0 )) || { log_to_console "ERROR" "run: --cpus must be at least 0.01, got '$cpus'"; return 1; }
+        (( cpus_pct <= 0 )) && { log_to_console "ERROR" "run: --cpus must be at least 0.01, got '$cpus'"; return 1; }
     fi
 
     scope_ref=()
@@ -960,15 +960,15 @@ function check_ports(){
     specs=("${@:2}")
 
     for spec in "${specs[@]}"; do
-        [[ "$spec" =~ ^[1-9][0-9]{0,4}:[1-9][0-9]{0,4}$ && ${spec%%:*} -le 65535 && ${spec##*:} -le 65535 ]] ||
+        [[ ! ( "$spec" =~ ^[1-9][0-9]{0,4}:[1-9][0-9]{0,4}$ && ${spec%%:*} -le 65535 && ${spec##*:} -le 65535 ) ]] &&
             { log_to_console "ERROR" "run: -p needs HOST:CONTAINER, two port numbers from 1 to 65535, got '$spec'"; return 1; }
     done
-    [[ ${#specs[@]} -eq 0 || "$net" == bridge ]] || { log_to_console "ERROR" "run: -p needs --net bridge, because only then the container has an address of its own"; return 1; }
+    [[ ${#specs[@]} -gt 0 && "$net" != bridge ]] && { log_to_console "ERROR" "run: -p needs --net bridge, because only then the container has an address of its own"; return 1; }
     [[ ${#specs[@]} -eq 0 ]] || require_tools run ss || return 1
     network_check_ports_free "${specs[@]}" || return 1
     for spec in "${specs[@]}"; do
         host_port="${spec%%:*}"
-        [[ ! -v requested[$host_port] ]] || { log_to_console "ERROR" "run: host port $host_port is given twice"; return 1; }
+        [[ -v requested[$host_port] ]] && { log_to_console "ERROR" "run: host port $host_port is given twice"; return 1; }
         requested[$host_port]=1
         ! host_port_is_listening "$host_port" || { log_to_console "ERROR" "run: host port $host_port is already in use on the host"; return 1; }
     done
@@ -1037,22 +1037,22 @@ function sock_run(){
     while [[ $# -gt 0 ]]; do
         case $1 in
             -n | --name)
-                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                [[ $# -lt 2 || -z "$2" ]] && { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
                 name="$2"; shift 2 ;;
             --cpus)
-                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                [[ $# -lt 2 || -z "$2" ]] && { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
                 cpus="$2"; shift 2 ;;
             -m | --memory)
-                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                [[ $# -lt 2 || -z "$2" ]] && { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
                 memory="$2"; shift 2 ;;
             --pids)
-                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                [[ $# -lt 2 || -z "$2" ]] && { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
                 pids="$2"; shift 2 ;;
             --net)
-                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                [[ $# -lt 2 || -z "$2" ]] && { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
                 net="$2"; shift 2 ;;
             -p | --publish)
-                [[ $# -ge 2 ]] || { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
+                [[ $# -lt 2 || -z "$2" ]] && { log_to_console "ERROR" "run: $1 needs a value"; return 1; }
                 publish+=("$2"); shift 2 ;;
             -d | --detach)
                 detach=1; shift ;;
@@ -1072,17 +1072,17 @@ function sock_run(){
     check_net "$net" || return 1
 
     image="${1:-}"
-    [[ -n "$image" ]] || { log_to_console "ERROR" "run: image must be specified. Usage: ./socker run [OPTIONS] IMAGE COMMAND [ARG...]"; return 1; }
+    [[ -z "$image" ]] && { log_to_console "ERROR" "run: image must be specified. Usage: ./socker run [OPTIONS] IMAGE COMMAND [ARG...]"; return 1; }
 
     cmd=("${@:2}")
-    [[ ${#cmd[@]} -gt 0 ]] || { log_to_console "ERROR" "run: missing command. Usage: ./socker run [OPTIONS] IMAGE COMMAND [ARG...]"; return 1; }
+    [[ ${#cmd[@]} -eq 0 ]] && { log_to_console "ERROR" "run: missing command. Usage: ./socker run [OPTIONS] IMAGE COMMAND [ARG...]"; return 1; }
 
-    [[ "$image" != */* && "$image" != .* ]] || { log_to_console "ERROR" "run: invalid image name '$image'"; return 1; }
+    [[ "$image" == */* || "$image" == .* ]] && { log_to_console "ERROR" "run: invalid image name '$image'"; return 1; }
 
     rootfs="$IMAGES_DIR/$image/rootfs"
-    [[ -d "$rootfs" ]] || { log_to_console "ERROR" "run: image '$image' not found"; return 1; }
+    [[ ! -d "$rootfs" ]] && { log_to_console "ERROR" "run: image '$image' not found"; return 1; }
 
-    [[ "$name" != */* && "$name" != .* ]] || { log_to_console "ERROR" "run: invalid container name '$name'"; return 1; }
+    [[ "$name" == */* || "$name" == .* ]] && { log_to_console "ERROR" "run: invalid container name '$name'"; return 1; }
     container_dir="$CONTAINERS_DIR/$name"
 
     container_create "$container_dir" "$name" "$image" "$net" "${cmd[@]}" || return 1
