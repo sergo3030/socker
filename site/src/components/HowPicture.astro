@@ -360,6 +360,37 @@
 .howpic .k .ro-trk{ fill: #ffffff; fill-opacity: 0.55; stroke: none; }
 .howpic .k .ro-fill{ fill: #fd7932; stroke: none; }
 .howpic .k .ro-lim{ stroke: #1d1b52; stroke-width: 1.8; stroke-linecap: round; }
+.howpic .k.k{ --pale-l: #d0cee4; --pale-r: #aaa6c8; }
+.howpic .k.k polygon:not(.sil):not(.zone):not(.glass):not(.rim):not(.scope):not(.film):not(.pglass):not(.hsign):not(.hrim):not(.htube):not(.hfar):not(.hback):not(.wglass):not(.wtube):not(.nshlight),.howpic .k.k ellipse:not(.spark),.howpic .k.k rect,.howpic .k.k path.fl,.howpic .k.k path.ft,.howpic .k.k path.fr{ stroke: none !important; }
+.howpic .k.k polygon.fl,.howpic .k.k path.fl{ stroke: var(--l, var(--pale-l)) !important; stroke-width: 0.8 !important; }
+.howpic .k.k polygon.fr,.howpic .k.k path.fr{ stroke: var(--r, var(--pale-r)) !important; stroke-width: 0.8 !important; }
+.howpic .k.k polygon.ft,.howpic .k.k path.ft,.howpic .k.k ellipse.ft{ stroke: var(--t, #fff) !important; stroke-width: 0.8 !important; }
+.howpic .k.k .rhead.fl,.howpic .k.k .rhead.fr{ stroke: #ef742b !important; }
+.howpic .k.k .rhead.ft{ stroke: #ffa766 !important; }
+.howpic .k.k .ol,.howpic .k.k .b-edge,.howpic .k.k .rib-x,.howpic .k.k .rib-l,.howpic .k.k .bevel,.howpic .k.k .pcb-layer{ stroke: none; }
+.howpic .k.k .host{ --t: #e7e2d4; --l: #cfc8b5; --r: #b8b09b; }
+.howpic .k.k .pcb-body{ --t: #dcd6c6; --l: #c6bfac; --r: #b0a893; }
+.howpic .k.k .pcb-cap{ --t: #e8e5dd; --l: #d0cbbf; --r: #bab4a6; }
+.howpic .k.k .shadow{ fill: rgb(29 27 82 / 0.13); }
+.howpic .k.k .shade .shadow{ fill: rgb(29 27 82); }
+.howpic .k.k .shade{ opacity: 0.045; }
+.howpic .k.k .ctr{ --t: #ffffff; --l: #d6d4ee; --r: #b4b1dc; }
+.howpic .k.k .upper,.howpic .k.k .cap{ --t: #ffffff; --l: #d9d7ec; --r: #b8b5d6; }
+.howpic .k.k .plug{ --t: #ffffff; --l: #dcdae9; --r: #bdbad3; }
+.howpic .k.k .rammod{ --t: #ffffff; --l: #dfe1ee; --r: #c2c6dd; }
+.howpic .k.k .cpusub{ --t: #e8eaf4; --l: #cfd2e6; --r: #b1b6d2; }
+.howpic .k.k .cpulid{ --t: #ffffff; --l: #d9dbea; --r: #bcc0d7; }
+.howpic .k.k .deck{ --t: #e9e8f3; --l: #cdcbe2; --r: #b1aed0; }
+.howpic .k.k .panel,.howpic .k.k .send{ fill: #f3efe8; }
+.howpic .k.k .ball{ fill: #e9e7f2; stroke: none; }
+.howpic .k.k polygon.glass{ stroke-opacity: 0.45; }
+.howpic .k.k .rline{ stroke: var(--cube); stroke-opacity: 0.45; stroke-width: 1.2; }
+.howpic .k.k polygon.pglass{ stroke-opacity: 0.35; stroke-width: 1; }
+.howpic .k.k .plid polygon{ stroke: none; }
+.howpic .k.k .pipe-o{ stroke: #8f8cb8; }
+.howpic .k.k .plug.boot{ --t: #dcdaea; --l: #c2bfd9; --r: #a9a5c8; }
+.howpic .k.k [data-net] .deck,.howpic .k.k [data-net] .ctr,.howpic .k.k [data-net] .obj,.howpic .k.k [data-net] .plug{ --t: var(--nt); --l: var(--nl); --r: var(--nr); }
+.howpic .k.k [data-net] .plug.boot{ --t: var(--nl); --l: var(--nl2); --r: var(--nr2); }
 /* the frame: the drawing as wide as its badges allow. The left badges (up to LW px) end at --a of the drawing's
    width w, the right one (up to RW px) starts at --b, and the whole fills the column:
    LW - a w + w + (b - 1) w + RW = 100cqw, so w = (100cqw - LW - RW) / (b - a), with LW = RW = 38px. */

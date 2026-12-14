@@ -113,6 +113,45 @@ code{font-family:var(--mono);font-size:.92em}
 .rmap .note{margin:14px 0 0;font-size:13px;color:var(--m-fg2);max-width:70ch}
 .rmap code{font-family:var(--m-mono);font-size:.92em}
 @media (max-width:520px){.rmap .cap{height:300px}.rmap .cap .code{height:64px}.rmap .cap .why{height:140px}}
+/* Solid layer of the flat maps (picked 2026-12-14, board/PLAN.md round 5): the 3D diagrams' style B (solid blocks, warm stone board, no ink
+   outlines) on the flat board. Loaded last, after maps.css (and files.css), on the standalone pages only; the field
+   guide keeps the line board, since it has a dark theme. Only the look changes. Meaning stays on shape and text:
+   not yet = a dashed footprint, gone = a dotted footprint, exists = a raised white chip, doing now = a raised
+   violet chip on an accent band; lights and tags as before. Stone: top #e7e2d4, sides #cfc8b5 / #b8b09b. */
+.rmap .mapwrap { border: none; background: #e7e2d4; box-shadow: 0 5px 0 #cfc8b5, 0 8px 0 #b8b09b; margin-bottom: 14px; }
+/* zones are recessed areas: a tint, edged a step darker in the same hue (no ink), so nested areas still show */
+.rmap .zr { fill: #ddd6c4; stroke: #cbc3ad; }
+.rmap .zr.acc { fill: #dcd8f1; stroke: #b9b3e2; }
+.rmap .zr.off { fill: none; stroke: #b8b09b; stroke-dasharray: 5 4; }
+/* chips: a solid block with a band under it in place of the ink outline */
+.rmap .st-r .nr { fill: #fff; stroke: none; filter: drop-shadow(0 3px 0 #bdb5a0); }
+.rmap .st-w .nr { fill: #eeeefb; stroke: none; filter: drop-shadow(0 3px 0 #3d3ba6); }
+.rmap .st-n .nr { fill: #ece8dd; stroke: #a8a08a; stroke-dasharray: 4 3; }
+.rmap .st-g .nr { fill: none; stroke: #a8a08a; stroke-dasharray: 2 3; }
+.rmap .grp.st-r .nr, .rmap .st-r.grp .nr { fill: #f1eee6; filter: drop-shadow(0 3px 0 #cfc8b5); }
+.rmap .grp.st-w .nr, .rmap .st-w.grp .nr { fill: #e6e4f6; }
+/* pins and lights lose the ink too */
+.rmap .legs line { stroke: #a39b85; }
+.rmap .st-w .legs line { stroke: #3d3ba6; }
+.rmap .st-n .legs line, .rmap .st-g .legs line { stroke: #c6bfac; }
+.rmap .lamp { stroke: none; }
+.rmap .st-n .lamp { fill: #d6cfbd; }
+.rmap .st-g .lamp { fill: #d6cfbd; }
+.rmap .st-w .lamp { stroke: #22c55e; stroke-width: 1; }
+/* vias sit on the stone */
+.rmap .via { fill: #e7e2d4; }
+/* the legend shows the same blocks */
+.rmap .sw { border: none; background: #fff; box-shadow: 0 2px 0 #bdb5a0; }
+.rmap .sw.w { background: #eeeefb; box-shadow: 0 2px 0 #3d3ba6; }
+.rmap .sw.n { border: 1.5px dashed #a8a08a; background: #ece8dd; box-shadow: none; }
+.rmap .sw.g { border: 1.5px dotted #a8a08a; background: none; box-shadow: none; }
+/* container files map (files.css loads before this layer): idle commands are plain blocks, a file being read is a
+   teal block on a teal band, traces show on the stone */
+.rmap .cmd.st-n .nr { stroke: none; filter: drop-shadow(0 3px 0 #cfc8b5); }
+.rmap .cmd.st-n .legs line { stroke: #a39b85; }
+.rmap .rd .nr { fill: var(--m-read-bg); stroke: none; filter: drop-shadow(0 3px 0 var(--m-read)); }
+.rmap .wire { stroke: #bdb5a0; }
+.rmap .sw.rd { border: none; box-shadow: 0 2px 0 var(--m-read); }
 </style>
 <div class="wrap">
  <nav class="home" aria-label="Site"><a href="../#diagrams"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>Back to socker</a></nav>
