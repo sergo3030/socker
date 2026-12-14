@@ -22,7 +22,7 @@ Inspired by [bocker](https://github.com/p8952/bocker), but a fresh design for a 
 - Downloads official images from Docker Hub (`socker pull`).
 - Gives a container a network of its own: none, or a bridge with NAT, published ports (`-p`) and a name server.
 - Runs a command inside a running container (`socker exec`).
-- Comes with a test suite in [bats](https://github.com/bats-core/bats-core) and a CI workflow that runs `shellcheck` and the tests.
+- Comes with a test suite in [bats](https://github.com/bats-core/bats-core) and a CI workflow that runs `shellcheck` and the tests, the bridge tests as root.
 
 ## Quick start
 
@@ -126,6 +126,10 @@ shellcheck socker  # lint
 ```
 
 The root tests change the host's firewall and `net.ipv4.ip_forward`, and clean up after themselves. Do not run them on a machine whose `socker0` bridge is in use.
+
+CI runs `shellcheck` and every test as a normal user, and the three root test files again as root in a job of their own.
+
+How the project was built, test first, and what changed on the way: [REFLECTION.md](REFLECTION.md).
 
 ## Licence
 
