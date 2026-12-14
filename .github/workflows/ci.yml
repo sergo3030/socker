@@ -32,7 +32,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install tools
         run: sudo apt-get update && sudo apt-get install -y bats jq curl python3 iproute2 procps busybox-static nftables iptables gettext-base
+      # socker starts itself again inside a new user namespace that maps only root. Its root has no override for files
+      # of the runner user, so it may not enter the home folder (mode 750) and unshare fails with "Permission denied".
+      # The tests run from a copy owned by root outside it, as the README tells root users to do.
+      - name: Copy the checkout out of the home folder
+        run: sudo cp -a . /srv/socker
+      # pipefail, so a failing bats fails the step and not only tee's exit code counts
       - name: bats as root (network, NAT, exec)
-        run: sudo bats tests/task8_network.bats tests/task9_nat.bats tests/task10_exec.bats | tee root-bats.txt
+        working-directory: /srv/socker
+        run: |
+          set -o pipefail
+          sudo bats tests/task8_network.bats tests/task9_nat.bats tests/task10_exec.bats | tee "$RUNNER_TEMP/root-bats.txt"
       - name: no test skipped for want of root
-        run: "! grep -E '# skip .*(needs root|not available)' root-bats.txt"
+        run: "! grep -E '# skip .*(needs root|not available)' \"$RUNNER_TEMP/root-bats.txt\""
