@@ -78,14 +78,14 @@ const display: Record<number, string> = { 2: 'inline-flex', 4: 'hidden tags4:inl
         [01/04] a container runtime in Bash
       </p>
       <p data-enter="copy" class="hidden text-right md:block">
-        <span class="block font-sans text-5xl font-semibold leading-none tracking-tight">174</span>
-        <span class="mt-2 block font-mono text-[13px] text-ink-2">bats tests, green in CI</span>
+        <span class="block font-sans text-5xl font-semibold leading-none tracking-tight">no daemon</span>
+        <span class="mt-2 block font-mono text-[13px] text-ink-2">each container is an ordinary Linux process</span>
       </p>
     </div>
 
     <div class="relative flex min-h-[calc(var(--m)*1.6)] items-center md:min-h-[calc(var(--m)*1.5)] justify-center py-6 md:py-0">
       <h1 class="relative w-full select-none text-center">
-        <span class="sr-only">socker: a container runtime in 1,167 lines of Bash</span>
+        <span class="sr-only">socker: a container runtime in one Bash script</span>
         <span aria-hidden="true" class="font-pixel block text-[23vw] leading-[0.82] tracking-[-0.02em] text-ink md:text-[length:calc(var(--m)*0.75)]">
           {letters.map((l) => <span data-letter data-enter class="inline-block">{l}</span>)}
         </span>
@@ -124,8 +124,8 @@ const display: Record<number, string> = { 2: 'inline-flex', 4: 'hidden tags4:inl
     <div class="grid items-end gap-6 md:grid-cols-[minmax(0,1fr)_auto]">
       <div class="max-w-xl">
         <p data-enter="copy" class="text-lg leading-relaxed text-ink-2 md:text-xl">
-          <strong class="font-semibold text-ink">Containers from scratch, in 1,167 lines of Bash.</strong>{' '}
-          Namespaces, its own root filesystem, a writable layer, cgroup limits and a network with NAT, small enough to read in one sitting.
+          <strong class="font-semibold text-ink">Containers from scratch, in one Bash script.</strong>{' '}
+          Pull an image, run it, limit it, give it a network: every step is a plain Linux command you can read.
         </p>
         <div data-enter="copy" class="mt-6 flex flex-col gap-3 sm:flex-row">
           <a
