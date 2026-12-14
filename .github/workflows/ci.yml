@@ -21,3 +21,18 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: bats
         run: bats tests/
+
+  # The bridge, NAT and exec-on-bridge tests build a real bridge, so they need root and skip in the job above.
+  # This job runs those three files as root, and fails if any of their tests still skips for want of root or
+  # user namespaces. (A test that checks the refusal for a normal user skips here on purpose, and runs above.)
+  root:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y bats jq curl python3 iproute2 procps busybox-static nftables iptables gettext-base
+      - name: bats as root (network, NAT, exec)
+        run: sudo bats tests/task8_network.bats tests/task9_nat.bats tests/task10_exec.bats | tee root-bats.txt
+      - name: no test skipped for want of root
+        run: "! grep -E '# skip .*(needs root|not available)' root-bats.txt"
