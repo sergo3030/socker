@@ -927,7 +927,13 @@ function build_cgroup_scope(){
 
     scope_ref=()
     [[ -n "$cpus$memory$pids" ]] || return 0
-    scope_ref=(systemd-run --user --scope --quiet)
+    # A normal user asks their own systemd user manager. Root asks the system manager: under sudo root usually has no
+    # user manager, and systemd-run --user then fails.
+    if (( EUID == 0 )); then
+        scope_ref=(systemd-run --scope --quiet)
+    else
+        scope_ref=(systemd-run --user --scope --quiet)
+    fi
     [[ -n "$cpus_pct" ]] && scope_ref+=(-p "CPUQuota=${cpus_pct}%")
     [[ -n "$memory" ]] && scope_ref+=(-p "MemoryMax=${memory^^}" -p MemorySwapMax=0)
     [[ -n "$pids" ]] && scope_ref+=(-p "TasksMax=$pids")

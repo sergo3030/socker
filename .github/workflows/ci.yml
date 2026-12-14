@@ -37,15 +37,11 @@ jobs:
       # The tests run from a copy owned by root outside it, as the README tells root users to do.
       - name: Copy the checkout out of the home folder
         run: sudo cp -a . /srv/socker
-      # The limits use systemd-run --user, which needs a user manager. Root has none under sudo, so start it and point
-      # the tests at its runtime folder.
-      - name: Start root's systemd user manager
-        run: sudo systemctl start user@0.service
       # pipefail, so a failing bats fails the step and not only tee's exit code counts
       - name: bats as root (network, NAT, exec)
         working-directory: /srv/socker
         run: |
           set -o pipefail
-          sudo XDG_RUNTIME_DIR=/run/user/0 bats tests/task8_network.bats tests/task9_nat.bats tests/task10_exec.bats | tee "$RUNNER_TEMP/root-bats.txt"
+          sudo bats tests/task8_network.bats tests/task9_nat.bats tests/task10_exec.bats | tee "$RUNNER_TEMP/root-bats.txt"
       - name: no test skipped for want of root
         run: "! grep -E '# skip .*(needs root|not available)' \"$RUNNER_TEMP/root-bats.txt\""
