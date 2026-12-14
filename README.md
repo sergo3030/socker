@@ -110,7 +110,7 @@ sudo iptables -D FORWARD -o socker0 -m conntrack --ctstate DNAT -j ACCEPT
 - `bash`, `util-linux`, `iproute2`, `nftables`, `curl`, `jq`
 - for `--net bridge`: `iptables` and `envsubst` (the `gettext-base` package)
 - for `exec`: `nsenter` (`util-linux`) and `pgrep` (`procps`)
-- for `--memory`, `--pids` and `--cpus`: `systemd-run` and a systemd user session
+- for `--memory`, `--pids` and `--cpus`: `systemd-run`, and for a normal user a systemd user session (root uses the system manager)
 
 ## Development
 
