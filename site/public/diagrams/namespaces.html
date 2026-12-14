@@ -579,6 +579,59 @@ body { -webkit-font-smoothing: antialiased; }
 /* one label at a time (one_pin.js): another pin's label and leader hide while a pin is open */
 .solo-off { opacity: 0 !important; visibility: hidden; }
 
+/* Style B, solid blocks (picked 2026-12-14 after a trial on How it works): flat volumes, a light top and two shaded
+   sides, no ink outlines (each face is stroked in its own colour only to close its seams), stronger flat shadows,
+   a warm stone board so white parts stand out. Loaded after look.css and each page's CSS, in every diagram.
+   Only the look changes: shapes, positions, labels and motion are the same as in the line style.
+   Kept on purpose: hover outlines (.sil), glass and hologram edges (soft), network zones, cables (two-tone tube,
+   no ink rim), packets, pins, leaders, and details drawn as lines (port ribs, latches, vents). */
+.k.k { --pale-l: #d0cee4; --pale-r: #aaa6c8; }
+
+/* no outlines on solid shapes (chained :not, no commas: how_site.py splits selector lists on commas) */
+.k.k polygon:not(.sil):not(.zone):not(.glass):not(.rim):not(.scope):not(.film):not(.pglass):not(.hsign):not(.hrim):not(.htube):not(.hfar):not(.hback):not(.wglass):not(.wtube):not(.nshlight),
+.k.k ellipse:not(.spark), .k.k rect, .k.k path.fl, .k.k path.ft, .k.k path.fr { stroke: none !important; }
+/* faces close their seams in their own colour */
+.k.k polygon.fl, .k.k path.fl { stroke: var(--l, var(--pale-l)) !important; stroke-width: 0.8 !important; }
+.k.k polygon.fr, .k.k path.fr { stroke: var(--r, var(--pale-r)) !important; stroke-width: 0.8 !important; }
+.k.k polygon.ft, .k.k path.ft, .k.k ellipse.ft { stroke: var(--t, #fff) !important; stroke-width: 0.8 !important; }
+.k.k .rhead.fl, .k.k .rhead.fr { stroke: #ef742b !important; }
+.k.k .rhead.ft { stroke: #ffa766 !important; }
+/* outline lines go */
+.k.k .ol, .k.k .b-edge, .k.k .rib-x, .k.k .rib-l, .k.k .bevel, .k.k .pcb-layer { stroke: none; }
+
+/* the board: warm stone, a step darker than the page, so white parts and the board itself read */
+.k.k .host { --t: #e7e2d4; --l: #cfc8b5; --r: #b8b09b; }
+.k.k .pcb-body { --t: #dcd6c6; --l: #c6bfac; --r: #b0a893; }
+.k.k .pcb-cap { --t: #e8e5dd; --l: #d0cbbf; --r: #bab4a6; }
+.k.k .shadow { fill: rgb(29 27 82 / 0.13); }
+.k.k .shade .shadow { fill: rgb(29 27 82); }
+.k.k .shade { opacity: 0.045; }
+
+/* white-topped parts: darker sides carry their shape */
+.k.k .ctr { --t: #ffffff; --l: #d6d4ee; --r: #b4b1dc; }
+.k.k .upper, .k.k .cap { --t: #ffffff; --l: #d9d7ec; --r: #b8b5d6; }
+.k.k .plug { --t: #ffffff; --l: #dcdae9; --r: #bdbad3; }
+.k.k .rammod { --t: #ffffff; --l: #dfe1ee; --r: #c2c6dd; }
+.k.k .cpusub { --t: #e8eaf4; --l: #cfd2e6; --r: #b1b6d2; }
+.k.k .cpulid { --t: #ffffff; --l: #d9dbea; --r: #bcc0d7; }
+.k.k .deck { --t: #e9e8f3; --l: #cdcbe2; --r: #b1aed0; }
+.k.k .panel, .k.k .send { fill: #f3efe8; }
+.k.k .ball { fill: #e9e7f2; stroke: none; }
+
+/* boundaries stay readable as tinted glass with soft edges */
+.k.k polygon.glass { stroke-opacity: 0.45; }
+.k.k .rline { stroke: var(--cube); stroke-opacity: 0.45; stroke-width: 1.2; }
+.k.k polygon.pglass { stroke-opacity: 0.35; stroke-width: 1; }
+.k.k .plid polygon { stroke: none; }
+
+/* cables: a two-tone tube without an ink rim, the lower side in shade, the upper side lit */
+.k.k .pipe-o { stroke: #8f8cb8; }
+
+/* a network's own colours win over the white-part shades above (page.css sets them at the same weight) */
+.k.k .plug.boot { --t: #dcdaea; --l: #c2bfd9; --r: #a9a5c8; }
+.k.k [data-net] .deck, .k.k [data-net] .ctr, .k.k [data-net] .obj, .k.k [data-net] .plug { --t: var(--nt); --l: var(--nl); --r: var(--nr); }
+.k.k [data-net] .plug.boot { --t: var(--nl); --l: var(--nl2); --r: var(--nr2); }
+
 </style>
 </head>
 <body>
