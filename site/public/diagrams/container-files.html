@@ -1,0 +1,488 @@
+<!doctype html>
+<!-- Generated from the socker diagram kit by docs/diagram-kit/live/sync_site.py. Do not edit by hand. -->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Socker container files</title>
+<meta name="description" content="Which files make up a socker container on disk, and which command writes, reads and deletes each one, step by step.">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one page, one tab per task. Each tab holds one fixed map (see maps/). The kit's look, light only:
+   canvas #efeee9, board #fbfaf7, ink #1d1b52, ink-2 #4f4d6b, cube #3d3ba6 (2026-12-14, maps/board/PLAN.md). */
+:root{
+  --bg:#efeee9; --card:#ffffff; --board:#fbfaf7; --fg:#1d1b52; --fg2:#4f4d6b; --muted:#5f5d78;
+  --line:#e2ded2; --line2:#b9b4a6; --line3:#8f8a7a;
+  --accent:#3d3ba6; --accent-bg:#eeeefb; --accent-line:#3d3ba6; --lit:#22c55e; --lit2:#4ade80;
+  --sans:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --mono:"Geist Mono",ui-monospace,Consolas,monospace;
+  color-scheme:light;
+}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.5;
+  padding-block:20px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+*{box-sizing:border-box}
+.wrap{max-width:760px;margin:0 auto}
+h1{font-size:clamp(28px,5vw,40px);font-weight:600;margin:0 0 6px;letter-spacing:-.03em}
+.lead{margin:0 0 14px;color:var(--fg2);max-width:62ch}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.tab{font:13px var(--mono);padding:7px 14px;border-radius:999px;border:1.5px solid var(--fg);background:var(--card);color:var(--fg);cursor:pointer}
+.tab:hover{background:var(--accent-bg)}
+.tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tab[aria-selected="true"]{background:var(--fg);border-color:var(--fg);color:#fff}
+.panel-intro{margin:0 0 14px;color:var(--fg2);max-width:62ch}
+code{font-family:var(--mono);font-size:.92em}
+.rmap{--m-bg:var(--bg);--m-card:var(--card);--m-fg:var(--fg);--m-fg2:var(--fg2);--m-muted:var(--muted);
+  --m-line:var(--line);--m-line2:var(--line2);--m-line3:var(--line3);
+  --m-accent:var(--accent);--m-accent-bg:var(--accent-bg);--m-accent-line:var(--accent-line);
+  --m-board:var(--board);--m-lit:var(--lit);--m-lit2:var(--lit2);
+  --m-sans:var(--sans);--m-mono:var(--mono)}
+/* Look layer of the run maps: a flat circuit board (picked 2026-12-14, board/PLAN.md; the old flat cards are in
+   maps.v1.css). Every rule is scoped under .rmap, and every colour is a --m-* token. The host page (the standalone
+   map page, or the field guide) maps its own colours onto these tokens:
+   --m-bg --m-card --m-fg --m-fg2 --m-muted --m-line --m-line2 --m-line3 --m-accent --m-accent-bg --m-accent-line
+   --m-board --m-lit --m-lit2 --m-sans --m-mono
+   The map is the board; zones are tinted areas on it; each box is a chip with pins on its sides and a state light
+   (engine.js draws both): off and dashed = not yet, green = exists, bright green and the accent = doing now,
+   dotted = gone. The text tag on each chip says the same, so colour is never the only carrier. */
+.rmap{font-family:var(--m-sans);font-size:14px;line-height:1.5;color:var(--m-fg)}
+.rmap *{box-sizing:border-box}
+.rmap .zs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.rmap .zc{font:12px var(--m-mono);padding:3px 10px;border-radius:999px;border:1px solid var(--m-line);color:var(--m-fg2);transition:background .3s,color .3s,border-color .3s}
+.rmap .zc.on{background:var(--m-fg);border-color:var(--m-fg);color:var(--m-card)}
+.rmap .cap{height:176px;background:var(--m-card);border:1px solid var(--m-line);border-radius:16px;padding:10px 14px;margin:0 0 10px;overflow:hidden}
+.rmap .cap .h{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.rmap .cap .ttl{font-size:15px;font-weight:600}
+.rmap .cap .n{font-size:12px;color:var(--m-muted);white-space:nowrap}
+.rmap .cap .code{font-family:var(--m-mono);font-size:12px;color:var(--m-accent);height:40px;margin:6px 0;overflow:hidden;overflow-wrap:anywhere}
+.rmap .cap .why{font-size:14px;line-height:1.5;color:var(--m-fg2);height:66px;overflow:hidden}
+.rmap .ctl{display:flex;align-items:center;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+.rmap .ctl button{width:36px;height:34px;display:inline-flex;align-items:center;justify-content:center;background:var(--m-card);color:var(--m-fg);border:1.5px solid var(--m-fg);border-radius:999px;cursor:pointer;padding:0}
+.rmap .ctl button:hover{background:var(--m-accent-bg)}
+.rmap .ctl button:focus-visible,.rmap .ctl input:focus-visible{outline:2px solid var(--m-accent);outline-offset:2px}
+.rmap .ctl button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.rmap .ctl input[type=range]{flex:1;min-width:120px;accent-color:var(--m-accent)}
+/* the map is the board: an ink edge and a thickness under it */
+.rmap .mapwrap{overflow-x:auto;border:1.5px solid var(--m-fg);border-radius:14px;background:var(--m-board);
+  box-shadow:0 6px 0 var(--m-line),0 6px 0 1.5px var(--m-fg);margin-bottom:8px}
+.rmap .mapwrap svg{display:block;width:100%;min-width:640px;height:auto}
+.rmap .zr{fill:color-mix(in srgb,var(--m-fg) 2.5%,transparent);stroke:var(--m-line2);stroke-width:1.5}
+.rmap .zr.acc{fill:color-mix(in srgb,var(--m-accent) 6%,transparent);stroke:var(--m-accent);transition:stroke .4s,fill .4s}
+.rmap .zr.off{fill:none;stroke:var(--m-line2);stroke-dasharray:5 4}
+.rmap .zl{font:500 12px var(--m-mono);fill:var(--m-fg2);letter-spacing:.02em}
+/* the chips */
+.rmap .nr{stroke-width:1.5;transition:fill .4s,stroke .4s,opacity .4s}
+.rmap .legs line{stroke:var(--m-fg);stroke-width:1.5;stroke-linecap:round;transition:stroke .4s}
+.rmap .lamp{stroke:var(--m-fg);stroke-width:1.2;transition:fill .4s,filter .4s}
+.rmap .st-n .nr{fill:var(--m-board);stroke:var(--m-line2);stroke-dasharray:4 3}
+.rmap .st-n .legs line{stroke:var(--m-line2)}
+.rmap .st-n .lamp{fill:var(--m-board);stroke:var(--m-line2)}
+.rmap .st-r .nr{fill:var(--m-card);stroke:var(--m-fg)}
+.rmap .st-r .lamp{fill:var(--m-lit)}
+.rmap .st-w .nr{fill:var(--m-accent-bg);stroke:var(--m-accent);stroke-width:2.2}
+.rmap .st-w .legs line{stroke:var(--m-accent)}
+.rmap .st-w .lamp{fill:var(--m-lit2);stroke:var(--m-lit);filter:drop-shadow(0 0 3px var(--m-lit2))}
+.rmap .st-g .nr{fill:none;stroke:var(--m-line2);stroke-dasharray:2 3}
+.rmap .st-g .legs line{stroke:var(--m-line)}
+.rmap .st-g .lamp{fill:var(--m-line);stroke:var(--m-line2)}
+.rmap .grp .nr{fill:none}
+.rmap .nt{font-size:14px;font-weight:600;fill:var(--m-fg);transition:fill .4s}
+.rmap .ns{font-size:12px;fill:var(--m-fg2);transition:fill .4s}
+.rmap .ng{font-size:11px;font-family:var(--m-mono);fill:var(--m-muted)}
+.rmap .st-n .nt,.rmap .st-n .ns,.rmap .st-g .nt,.rmap .st-g .ns{fill:var(--m-muted)}
+.rmap .st-g .nt{text-decoration:line-through}
+.rmap .st-w .nt,.rmap .st-w .ns,.rmap .st-w .ng{fill:var(--m-accent)}
+/* traces between chips, a via where a long one leaves */
+.rmap .arr{stroke:var(--m-fg2);stroke-width:1.5;stroke-linecap:round;fill:none}
+.rmap .via{fill:var(--m-board);stroke:var(--m-fg2);stroke-width:1.5}
+/* the legend shows the same chips */
+.rmap .leg{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0 0;font-size:12px;color:var(--m-fg2)}
+.rmap .leg span{display:inline-flex;align-items:center;gap:6px}
+.rmap .sw{width:18px;height:13px;border-radius:3px;border:1.5px solid var(--m-fg);display:inline-block;position:relative;background:var(--m-card)}
+.rmap .sw::after{content:"";position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%}
+.rmap .sw.n{border:1.5px dashed var(--m-line2);background:var(--m-board)}
+.rmap .sw.r::after{background:var(--m-lit)}
+.rmap .sw.w{background:var(--m-accent-bg);border-color:var(--m-accent)}
+.rmap .sw.w::after{background:var(--m-lit2);box-shadow:0 0 3px var(--m-lit2)}
+.rmap .sw.g{border:1.5px dotted var(--m-line2);background:none}
+.rmap .note{margin:14px 0 0;font-size:13px;color:var(--m-fg2);max-width:70ch}
+.rmap code{font-family:var(--m-mono);font-size:.92em}
+@media (max-width:520px){.rmap .cap{height:300px}.rmap .cap .code{height:64px}.rmap .cap .why{height:140px}}
+/* Container files trial (2026-12-14): on top of maps.css. Commands are plain chips that light when they act; a file
+   being read gets an accent outline and the tag "Read"; a trace between a command and the folder lights in the
+   direction of the data (into the folder: a write; out of it: a read; both ends: both). */
+.rmap .cmd .nt { font-family: var(--m-mono); font-weight: 500; }
+.rmap .cmd .ns { font-family: var(--m-mono); font-size: 11px; }
+.rmap .cmd .ng { display: none; }
+.rmap .cmd.st-n .nr { fill: var(--m-card); stroke: var(--m-line2); stroke-dasharray: none; }
+.rmap .cmd.st-n .nt { fill: var(--m-fg2); }
+.rmap .cmd.st-n .ns { fill: var(--m-muted); }
+.rmap .cmd.st-n .legs line { stroke: var(--m-line2); }
+.rmap .file .nt { font-family: var(--m-mono); font-weight: 500; }
+.rmap { --m-read: #0f766e; --m-read-bg: #e3f4f1; }   /* reads in teal, writes stay violet (the accent) */
+.rmap .rd .nr { fill: var(--m-read-bg); stroke: var(--m-read); stroke-width: 2.2; stroke-dasharray: none; }
+.rmap .rd .nt, .rmap .rd .ns, .rmap .rd .ng { fill: var(--m-read); }
+.rmap .rd .legs line { stroke: var(--m-read); }
+.rmap .wire { stroke: var(--m-line); stroke-width: 1.5; stroke-linecap: round; transition: stroke .3s; }
+.rmap .wire.on { stroke: var(--m-accent); stroke-width: 2; }
+.rmap .wire.on.rdw { stroke: var(--m-read); }
+.rmap .sw.rd { background: var(--m-read-bg); border: 1.5px solid var(--m-read); }
+</style>
+<style>.home{margin:0 0 6px}.home a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:500;font-size:15px;color:#1d1b52;text-decoration:none;text-underline-offset:4px}.home a:hover{text-decoration:underline}.home a:focus-visible{outline:3px solid #3d3ba6;outline-offset:2px;border-radius:4px}</style>
+</head>
+<body>
+<div class="wrap">
+ <nav class="home" aria-label="Site"><a href="../#diagrams"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>Back to socker</a></nav>
+ <h1>Socker container files</h1>
+ <p class="lead" id="intro-files"></p>
+ <div id="map-files"></div>
+</div>
+<script>
+/* Layout layer of the run maps. rmapCreate(hostElement, config) builds the whole widget inside hostElement:
+   zone strip, caption box, controls, one fixed SVG map and a legend.
+   Rule: nothing is ever added or removed while stepping. Each node only changes state:
+   n = not yet, r = exists, w = doing now, g = gone. A step is {z, t, c, w, set, act, sub}:
+   z zone id, t title, c command line, w explanation, set {node: state} (kept for later steps),
+   act [nodes that are doing something in this step], sub {node: text} (kept for later steps).
+   Optional, used by the container files map: cfg.tags {state: label, rd: label}, cfg.legend [[class, label]],
+   n.k (a node kind kept as a class; 'file' puts the light on the top edge), st.rd [nodes read in this step],
+   cfg.wires [{id, x1, y1, x2, y2}] with st.lit {id: 'w' arrow at the end, 'r' at the start, 'b' both}.
+   Each box is drawn as a chip (2026-12-14, the flat board): pins on its sides and a state light; maps.css paints
+   them from the box's state class. */
+(function () {
+  'use strict';
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var TAG = { n: 'Not yet', r: 'Exists', w: 'Doing now', g: 'Gone' };
+  var ICON = {
+    first: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v10M13 3L6 8l7 5z"/></svg>',
+    prev: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>',
+    play: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3l8 5-8 5z"/></svg>',
+    pause: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10M11 3v10"/></svg>',
+    next: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>'
+  };
+  var uid = 0;
+
+  function h(tag, cls, parent, text) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text !== undefined) { e.textContent = text; }
+    if (parent) { parent.appendChild(e); }
+    return e;
+  }
+  function s(tag, attrs, parent) {
+    var e = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) { if (Object.prototype.hasOwnProperty.call(attrs, k)) { e.setAttribute(k, attrs[k]); } }
+    if (parent) { parent.appendChild(e); }
+    return e;
+  }
+  function t(parent, cls, x, y, str, anchor) {
+    var e = s('text', { 'class': cls, x: x, y: y }, parent);
+    if (anchor) { e.setAttribute('text-anchor', anchor); }
+    e.textContent = str;
+    return e;
+  }
+
+  // The board's chips: pins on each box's sides (none on a box that holds boxes), a state light (top right on a
+  // box, on the top edge of a small chip, before the name of a holder, whose name moves over), and a via where a
+  // long trace leaves.
+  function chips(svg) {
+    Array.prototype.forEach.call(svg.querySelectorAll('g'), function (g) {
+      var r = g.querySelector('rect.nr');
+      if (!r) { return; }
+      var x = +r.getAttribute('x'), y = +r.getAttribute('y'), w = +r.getAttribute('width'), hh = +r.getAttribute('height');
+      var grp = g.classList.contains('grp'), small = hh < 40 || grp || g.classList.contains('file');
+      var legs = s('g', { 'class': 'legs' });
+      g.insertBefore(legs, r);
+      var n = grp ? 0 : small ? 1 : 3, gap = hh / (n + 1), i;
+      for (i = 1; i <= n; i++) {
+        s('line', { x1: x - 4, y1: y + i * gap, x2: x, y2: y + i * gap }, legs);
+        s('line', { x1: x + w, y1: y + i * gap, x2: x + w + 4, y2: y + i * gap }, legs);
+      }
+      if (grp) {
+        var nt = g.querySelector('text.nt');
+        nt.setAttribute('x', +nt.getAttribute('x') + 10);
+        s('circle', { 'class': 'lamp', cx: x + 12, cy: y + 12, r: 3.5 }, g);
+      } else if (small) {                          // too low for a light inside: it sits on the top edge
+        s('circle', { 'class': 'lamp', cx: x + w - 14, cy: y, r: 3.5 }, g);
+      } else {
+        s('circle', { 'class': 'lamp', cx: x + w - 12, cy: y + 12, r: 4.5 }, g);
+      }
+    });
+    Array.prototype.forEach.call(svg.querySelectorAll('line.arr'), function (a) {
+      var len = Math.hypot(a.getAttribute('x2') - a.getAttribute('x1'), a.getAttribute('y2') - a.getAttribute('y1'));
+      if (len >= 24) { s('circle', { 'class': 'via', cx: a.getAttribute('x1'), cy: a.getAttribute('y1'), r: 3 }, svg); }
+    });
+  }
+
+  window.rmapCreate = function (host, cfg) {
+    var id = ++uid;
+    var steps = cfg.steps, cur = 0, timer = null;
+    var TG = {}, tk;
+    for (tk in TAG) { if (Object.prototype.hasOwnProperty.call(TAG, tk)) { TG[tk] = TAG[tk]; } }
+    for (tk in (cfg.tags || {})) { if (Object.prototype.hasOwnProperty.call(cfg.tags, tk)) { TG[tk] = cfg.tags[tk]; } }
+    host.className = 'rmap';
+    host.textContent = '';
+
+    var zs = h('div', 'zs', host), zEls = {};
+    cfg.zones.forEach(function (z) { zEls[z.id] = h('span', 'zc', zs, z.label); });
+
+    var cap = h('div', 'cap', host);
+    var head = h('div', 'h', cap);
+    var ttl = h('span', 'ttl', head), cnt = h('span', 'n', head);
+    var code = h('div', 'code', cap), why = h('div', 'why', cap);
+
+    var ctl = h('div', 'ctl', host);
+    function button(label, icon) {
+      var b = h('button', '', ctl);
+      b.type = 'button';
+      b.setAttribute('aria-label', label);
+      b.innerHTML = icon;
+      return b;
+    }
+    var bFirst = button('First step', ICON.first), bPrev = button('Previous step', ICON.prev);
+    var bPlay = button('Play or pause', ICON.play), bNext = button('Next step', ICON.next);
+    var sl = h('input', '', ctl);
+    sl.type = 'range'; sl.min = 0; sl.max = steps.length - 1; sl.value = 0; sl.step = 1;
+    sl.setAttribute('aria-label', 'Step');
+
+    var wrap = h('div', 'mapwrap', host);
+    var svg = s('svg', { viewBox: '0 0 ' + cfg.viewBox[0] + ' ' + cfg.viewBox[1], role: 'img', 'aria-label': cfg.aria }, wrap);
+    var mid = 'rmap-ah-' + id;
+    var defs = s('defs', {}, svg);
+    var marker = s('marker', { id: mid, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' }, defs);
+    s('path', { d: 'M2 1L8 5L2 9', fill: 'none', stroke: 'context-stroke', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, marker);
+
+    var boxEls = [];
+    cfg.boxes.forEach(function (b) {
+      var r = s('rect', { 'class': 'zr', x: b.x, y: b.y, width: b.w, height: b.h, rx: 12 }, svg);
+      t(svg, 'zl', b.lx, b.ly, b.label);
+      boxEls.push({ el: r, watch: b.watch });
+    });
+    (cfg.arrows || []).forEach(function (a) {
+      s('line', { 'class': 'arr', x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, 'marker-end': 'url(#' + mid + ')' }, svg);
+    });
+
+    var WR = {};
+    (cfg.wires || []).forEach(function (a) {
+      WR[a.id] = s('line', { 'class': 'wire', x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2 }, svg);
+    });
+
+    var G = {};
+    cfg.nodes.forEach(function (n) {
+      var g = s('g', { 'class': 'st-n' + (n.group ? ' grp' : '') + (n.k ? ' ' + n.k : '') }, svg);
+      s('rect', { 'class': 'nr', x: n.x, y: n.y, width: n.w, height: n.h, rx: n.chip ? 6 : 8 }, g);
+      var o = { g: g, n: n };
+      if (n.group) {
+        o.title = t(g, 'nt', n.x + 10, n.y + 17, n.t);
+        o.tag = t(g, 'ng', n.x + n.w - 10, n.y + 16, '', 'end');
+      } else if (n.chip) {
+        o.title = t(g, 'nt', n.x + 10, n.y + 18, n.t);
+        o.tag = t(g, 'ng', n.x + n.w - 8, n.y + 17, '', 'end');
+      } else {
+        var compact = n.h < 58;
+        o.title = t(g, 'nt', n.x + 8, n.y + (compact ? 16 : 18), n.t);
+        o.sub = t(g, 'ns', n.x + 8, n.y + (compact ? 31 : 35), n.s);
+        o.tag = t(g, 'ng', n.x + 8, n.y + n.h - (compact ? 6 : 10), '');
+      }
+      G[n.id] = o;
+    });
+
+    chips(svg);
+
+    var leg = h('div', 'leg', host);
+    (cfg.legend || [['n', 'Not yet'], ['r', 'Exists'], ['w', 'Doing now'], ['g', 'Gone']]).forEach(function (p) {
+      var sp = h('span', '', leg);
+      h('i', 'sw ' + p[0], sp);
+      sp.appendChild(document.createTextNode(p[1]));
+    });
+    if (cfg.note) { var note = h('p', 'note', host); note.innerHTML = cfg.note; }
+
+    function calc(i) {
+      var st = {}, sub = {}, j, k;
+      for (j = 0; j <= i; j++) {
+        for (k in steps[j].set) { if (Object.prototype.hasOwnProperty.call(steps[j].set, k)) { st[k] = steps[j].set[k]; } }
+        for (k in steps[j].sub) { if (Object.prototype.hasOwnProperty.call(steps[j].sub, k)) { sub[k] = steps[j].sub[k]; } }
+      }
+      return { st: st, sub: sub, act: steps[i].act };
+    }
+
+    function render(i) {
+      cur = i;
+      var st = steps[i], c = calc(i);
+      ttl.textContent = st.t;
+      cnt.textContent = 'Step ' + (i + 1) + ' of ' + steps.length;
+      code.textContent = st.c;
+      why.textContent = st.w;
+      cfg.zones.forEach(function (z) { zEls[z.id].className = 'zc' + (st.z === z.id ? ' on' : ''); });
+      cfg.nodes.forEach(function (n) {
+        var base = c.st[n.id] || 'n';
+        var d = c.act.indexOf(n.id) >= 0 ? 'w' : base;
+        var o = G[n.id];
+        var rd = (st.rd || []).indexOf(n.id) >= 0;
+        o.g.setAttribute('class', 'st-' + d + (n.group ? ' grp' : '') + (n.k ? ' ' + n.k : '') + (rd ? ' rd' : ''));
+        if (o.sub) { o.sub.textContent = c.sub[n.id] || n.s; }
+        o.tag.textContent = rd ? TG.rd : TG[d];
+      });
+      boxEls.forEach(function (b) {
+        if (b.watch) { b.el.setAttribute('class', 'zr ' + ((c.st[b.watch] || 'n') === 'r' ? 'acc' : 'off')); }
+      });
+      Object.keys(WR).forEach(function (k) {
+        var m = (st.lit || {})[k], e = WR[k];
+        e.setAttribute('class', 'wire' + (m ? ' on' : '') + (m === 'r' ? ' rdw' : ''));
+        if (m === 'w' || m === 'b') { e.setAttribute('marker-end', 'url(#' + mid + ')'); } else { e.removeAttribute('marker-end'); }
+        if (m === 'r' || m === 'b') { e.setAttribute('marker-start', 'url(#' + mid + ')'); } else { e.removeAttribute('marker-start'); }
+      });
+      sl.value = i;
+    }
+
+    // The caption box must never clip and never change size while stepping. So measure the longest
+    // command line and the longest explanation over ALL steps, and fix the two boxes to those heights.
+    // Measuring needs a visible host (a hidden tab measures 0), so fit() runs again when it is shown.
+    var fitting = false, fitted = false;
+    function fit() {
+      if (fitting || host.offsetParent === null) { return; }
+      fitting = true;
+      cap.style.height = 'auto'; head.style.height = 'auto'; code.style.height = 'auto'; why.style.height = 'auto';
+      var mh = 0, mc = 0, mw = 0;
+      steps.forEach(function (st, i) {
+        ttl.textContent = st.t; cnt.textContent = 'Step ' + (i + 1) + ' of ' + steps.length;
+        code.textContent = st.c; why.textContent = st.w;
+        mh = Math.max(mh, head.offsetHeight); mc = Math.max(mc, code.offsetHeight); mw = Math.max(mw, why.offsetHeight);
+      });
+      head.style.height = mh + 'px'; code.style.height = mc + 'px'; why.style.height = mw + 'px';
+      fitted = true; fitting = false;
+      render(cur);
+    }
+    var fitTimer = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(fitTimer);
+      fitTimer = setTimeout(fit, 150);
+    });
+    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
+
+    function stop() {
+      if (timer) { clearInterval(timer); timer = null; }
+      bPlay.innerHTML = ICON.play;
+    }
+    function play() {
+      if (cur >= steps.length - 1) { render(0); }
+      bPlay.innerHTML = ICON.pause;
+      timer = setInterval(function () {
+        if (cur >= steps.length - 1) { stop(); return; }
+        render(cur + 1);
+      }, 4200);
+    }
+    function autoplay() {
+      if (!fitted) { fit(); }
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce) { return; }
+      setTimeout(function () { if (cur === 0 && !timer && host.offsetParent !== null) { play(); } }, 1200);
+    }
+
+    bFirst.onclick = function () { stop(); render(0); };
+    bPrev.onclick = function () { stop(); if (cur > 0) { render(cur - 1); } };
+    bNext.onclick = function () { stop(); if (cur < steps.length - 1) { render(cur + 1); } };
+    bPlay.onclick = function () { if (timer) { stop(); } else { play(); } };
+    sl.oninput = function () { stop(); render(parseInt(sl.value, 10)); };
+
+    render(0);
+    fit();
+    return { go: render, stop: stop, play: play, autoplay: autoplay, fit: fit, steps: steps.length, host: host, svg: svg, slider: sl };
+  };
+})();
+/* Content layer: the container files map (trial, 2026-12-14). Every fact is from socker's code, functions named in
+   the captions; see PLAN.md. Values (names, numbers) are examples. */
+var FILES = {
+  key: 'files',
+  title: 'Socker container files',
+  intro: 'What is inside a container\'s folder, and which command writes, reads and deletes each file, for <code>sudo ./socker run -d --name web --net bridge -p 8080:80 tiny sleep 300</code>.',
+  aria: 'Fixed map of the files in a socker container folder and the commands that write, read and delete them',
+  viewBox: [680, 330],
+  tags: { w: 'Written', rd: 'Read' },
+  legend: [['n', 'Not yet'], ['r', 'Exists'], ['w', 'Written'], ['rd', 'Read'], ['g', 'Gone']],
+  zones: [
+    { id: 'write', label: 'run writes it' },
+    { id: 'read', label: 'ps, logs and exec read it' },
+    { id: 'end', label: 'It ends' },
+    { id: 'all', label: 'The whole folder' }
+  ],
+  boxes: [
+    { x: 8, y: 8, w: 152, h: 314, label: 'Commands', lx: 20, ly: 26 },
+    { x: 184, y: 8, w: 488, h: 314, label: '~/.socker/containers/web', lx: 196, ly: 26, watch: 'image' },
+    { x: 196, y: 36, w: 464, h: 88, label: 'Written first, by run', lx: 208, ly: 54, watch: 'image' },
+    { x: 196, y: 132, w: 464, h: 88, label: 'Written while it runs', lx: 208, ly: 150, watch: 'pid' },
+    { x: 196, y: 228, w: 464, h: 88, label: 'Made inside, by _init', lx: 208, ly: 246, watch: 'merged' }
+  ],
+  wires: [
+    { id: 'run', x1: 153, y1: 58, x2: 183, y2: 58 },
+    { id: 'init', x1: 153, y1: 105, x2: 183, y2: 105 },
+    { id: 'ps', x1: 153, y1: 152, x2: 183, y2: 152 },
+    { id: 'logs', x1: 153, y1: 199, x2: 183, y2: 199 },
+    { id: 'exec', x1: 153, y1: 246, x2: 183, y2: 246 },
+    { id: 'rm', x1: 153, y1: 293, x2: 183, y2: 293 }
+  ],
+  nodes: [
+    { id: 'run', k: 'cmd', x: 20, y: 38, w: 128, h: 40, t: 'run', s: 'sock_run' },
+    { id: 'init', k: 'cmd', x: 20, y: 85, w: 128, h: 40, t: '_init', s: 'container_init' },
+    { id: 'ps', k: 'cmd', x: 20, y: 132, w: 128, h: 40, t: 'ps', s: 'sock_ps' },
+    { id: 'logs', k: 'cmd', x: 20, y: 179, w: 128, h: 40, t: 'logs', s: 'sock_logs' },
+    { id: 'exec', k: 'cmd', x: 20, y: 226, w: 128, h: 40, t: 'exec', s: 'sock_exec' },
+    { id: 'rm', k: 'cmd', x: 20, y: 273, w: 128, h: 40, t: 'rm', s: 'sock_rm' },
+    { id: 'image', k: 'file', x: 208, y: 64, w: 80, h: 52, t: 'image', s: 'tiny' },
+    { id: 'cmd', k: 'file', x: 298, y: 64, w: 80, h: 52, t: 'cmd', s: 'sleep 300' },
+    { id: 'started', k: 'file', x: 388, y: 64, w: 80, h: 52, t: 'started', s: 'start time' },
+    { id: 'net', k: 'file', x: 478, y: 64, w: 80, h: 52, t: 'net', s: 'bridge' },
+    { id: 'ports', k: 'file', x: 568, y: 64, w: 80, h: 52, t: 'ports', s: '8080:80' },
+    { id: 'pid', k: 'file', x: 208, y: 160, w: 101, h: 52, t: 'pid', s: '4101' },
+    { id: 'log', k: 'file', x: 321, y: 160, w: 101, h: 52, t: 'log', s: 'its output' },
+    { id: 'exitcode', k: 'file', x: 434, y: 160, w: 101, h: 52, t: 'exitcode', s: '0' },
+    { id: 'ip', k: 'file', x: 547, y: 160, w: 101, h: 52, t: 'ip', s: '10.0.0.2' },
+    { id: 'upper', k: 'file', x: 208, y: 256, w: 140, h: 52, t: 'upper/', s: 'every write lands here' },
+    { id: 'work', k: 'file', x: 358, y: 256, w: 140, h: 52, t: 'work/', s: 'overlay scratch space' },
+    { id: 'merged', k: 'file', x: 508, y: 256, w: 140, h: 52, t: 'merged/', s: 'the container\'s /' }
+  ],
+  steps: [
+    { z: 'write', t: 'run writes the record', c: 'sudo ./socker run -d --name web --net bridge -p 8080:80 tiny sleep 300',
+      w: 'container_create makes the folder and writes image, cmd, started and net; -p adds ports. mkdir fails if the name is taken, so the folder also holds the name. No command reads started yet.',
+      set: { image: 'r', cmd: 'r', started: 'r', net: 'r', ports: 'r' }, act: ['run', 'image', 'cmd', 'started', 'net', 'ports'], sub: { run: 'container_create' }, lit: { run: 'w' } },
+    { z: 'write', t: 'run starts the container', c: '"${unshare_cmd[@]}" > "$container_dir/log" 2>&1 < /dev/null &',
+      w: 'run_detached starts unshare in the background, sends its output to log, and writes its PID to pid. Every later command finds the process through pid.',
+      set: { pid: 'r', log: 'r' }, act: ['run', 'pid', 'log'], sub: { run: 'run_detached' }, lit: { run: 'w' } },
+    { z: 'write', t: 'run picks an address', c: 'network_reserve_address: the first 10.0.0.N that no ip file holds',
+      w: 'network_connect reads ports to check they are free, then network_reserve_address writes ip. A free address is found by reading every container\'s ip file, under net.lock.',
+      set: { ip: 'r' }, act: ['run', 'ip'], rd: ['ports'], sub: { run: 'network_connect' }, lit: { run: 'b' } },
+    { z: 'write', t: '_init builds the root', c: 'mount -t overlay overlay -o lowerdir=...,upperdir=upper,workdir=work merged',
+      w: 'At the same time, inside the new namespaces, container_init makes upper, work and merged, and reads net and ip to set up eth0. Every write of the container, even resolv.conf, lands in upper.',
+      set: { upper: 'r', work: 'r', merged: 'r' }, act: ['init', 'upper', 'work', 'merged'], rd: ['net', 'ip'], sub: { run: 'sock_run' }, lit: { init: 'b' } },
+    { z: 'read', t: 'ps reads the record', c: './socker ps',
+      w: 'container_status reads pid and finds the process alive, so web is running. sock_ps adds image, cmd and ip. The status is worked out each time, never stored.',
+      set: {}, act: ['ps'], rd: ['pid', 'image', 'cmd', 'ip'], lit: { ps: 'r' } },
+    { z: 'read', t: 'logs reads the output', c: './socker logs -f web',
+      w: 'sock_logs prints log. With -f it follows the file for as long as the process in pid lives. Only a run with -d keeps its output in a file.',
+      set: {}, act: ['logs'], rd: ['log', 'pid'], lit: { logs: 'r' } },
+    { z: 'read', t: 'exec finds the process', c: './socker exec web sh',
+      w: 'sock_exec reads pid to find the first process inside, and net to choose the namespaces it joins. The folder is the only link to a running container.',
+      set: {}, act: ['exec'], rd: ['pid', 'net'], lit: { exec: 'r' } },
+    { z: 'end', t: 'The process ends', c: 'wait "$unshare_pid" || exit_code=$?',
+      w: 'run_detached was waiting in the background. network_disconnect removes ip and ports, so the address and the ports are free again, then it writes exitcode. The rest stays for ps -a and logs.',
+      set: { ip: 'g', ports: 'g', exitcode: 'r' }, act: ['run', 'exitcode'], sub: { run: 'run_detached' }, lit: { run: 'w' } },
+    { z: 'end', t: 'rm deletes the folder', c: './socker rm web',
+      w: 'sock_rm reads pid and exitcode, so web is exited (0). Then remove_dir makes the folder writable and deletes it with everything inside.',
+      set: { image: 'g', cmd: 'g', started: 'g', net: 'g', pid: 'g', log: 'g', exitcode: 'g', upper: 'g', work: 'g', merged: 'g' }, act: ['rm'], sub: { run: 'sock_run' }, lit: { rm: 'b' } },
+    { z: 'all', t: 'The whole folder', c: '~/.socker/containers/web/',
+      w: 'One small file per fact, written by run and _init, read by ps, logs and exec, deleted by rm. A run without -d writes no log and no exitcode, and deletes its folder itself when it ends.',
+      set: { image: 'r', cmd: 'r', started: 'r', net: 'r', ports: 'r', pid: 'r', log: 'r', exitcode: 'r', ip: 'r', upper: 'r', work: 'r', merged: 'r' }, act: [] }
+  ],
+  note: 'Names and numbers are examples. <code>net.lock</code>, which makes runs pick addresses one at a time, is in <code>~/.socker</code>, not in the folder.'
+};
+(function () {
+  document.getElementById('intro-files').innerHTML = FILES.intro;
+  var m = rmapCreate(document.getElementById('map-files'), FILES);
+  m.fit();
+  m.autoplay();
+  window.__rmaps = { files: m };
+})();
+</script>
+</body>
+</html>
