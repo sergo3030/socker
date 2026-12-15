@@ -10,7 +10,7 @@ What it does **not** do:
 - No dropped capabilities beyond what a user namespace gives.
 - No AppArmor or SELinux profile.
 - It runs some steps as root. Do not run it on a machine you cannot afford to reset, and do not run untrusted images.
-- `exec` puts a command in the namespaces of a container but not in its cgroup, so the container's limits (`--memory`, `--pids`, `--cpus`) do not apply to that command. It has the same powers as the container's first process, and no more are taken away.
+- `exec` puts a command in the namespaces of a container, and in its cgroup when the container has limits. It has the same powers as the container's first process, and no more are taken away.
 - Symlinks inside an image can point at files and folders of the host. `pull` checks the paths of whiteouts, and `resolv.conf` is written only inside the image's folder, but the other things `_init` does before it switches the container's root (the mounts and the device files) have not been checked for this.
 
 `--net bridge` changes the host for everyone, not only for the container:
