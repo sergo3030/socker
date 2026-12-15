@@ -13,7 +13,9 @@
 #   - a bridge called socker0 exists after the first run. It has the address 10.0.0.1/24, is up, and
 #     stays after the containers are gone. A second run reuses it.
 #   - each container gets its own address in 10.0.0.0/24, starting at 10.0.0.2, never one that another
-#     live container has, even when several containers are started at the same moment.
+#     live container has, even when several containers are started at the same moment. An address that the
+#     host already routes somewhere else (a more specific route than the bridge's) is skipped, because
+#     replies to it would not reach the container.
 #   - inside, there are two interfaces: lo and eth0. eth0 has the address, a default route goes
 #     through 10.0.0.1, and both are up.
 #   - the host can reach a container, a container can reach the bridge address (10.0.0.1), and two
@@ -70,6 +72,7 @@ teardown() {
     [[ "$p" =~ ^[1-9][0-9]*$ ]] && [ "$p" -gt 1 ] && { kill -KILL "$p" 2>/dev/null || true; }
   done
   [ -z "${LISTENER:-}" ] || kill "$LISTENER" 2>/dev/null || true
+  [ -z "${ADDED_ROUTE:-}" ] || ip route del "$ADDED_ROUTE" 2>/dev/null || true
   sleep 0.2
   chmod -R u+rwx "$SOCKER_HOME/containers" 2>/dev/null || true
   rm -rf "$SOCKER_HOME/containers"
@@ -267,6 +270,25 @@ EOF
   [[ "$output" == *"default via 10.0.0.1"* ]]
   [[ "$output" == *"eth0"*"UP"* ]]
   [[ "$output" == *"lo:"*"UP"* ]]
+}
+
+@test "an address the host routes elsewhere is skipped: the container gets the next one, and the host reaches it" {
+  need_root
+  local gw dev ip
+  # some hosts have such a route already (cloud machines whose DNS server is 10.0.0.2); add one if it is missing
+  if [ -z "$(ip route show 10.0.0.2/32)" ]; then
+    read -r _ _ gw _ dev _ <<< "$(ip route show default | head -1)"
+    [ -n "$gw" ] || skip "no default route to send 10.0.0.2 through"
+    ip route add 10.0.0.2/32 via "$gw" dev "$dev"
+    ADDED_ROUTE=10.0.0.2/32
+  fi
+  start_detached -d --net bridge --name routed tiny sleep 300
+  [ "$status" -eq 0 ]
+  ip="$(ps_ip routed)"
+  [[ "$ip" =~ ^10\.0\.0\.[0-9]+$ ]]
+  [ "$ip" != 10.0.0.2 ]
+  run ping -c1 -W2 "$ip"
+  [ "$status" -eq 0 ]
 }
 
 @test "the host can reach a running container, and the container can reach the bridge address" {

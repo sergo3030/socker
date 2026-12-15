@@ -448,8 +448,11 @@ stop_listener() {
   run ask_from_outside "$P1"
   [[ "$output" == *"pong"* ]]
   [ "$(ls "$SOCKER_HOME/containers")" = "first" ]
+  # the refused run held no address: the next container gets the one right after the first container's
+  local first_ip
+  first_ip="$(cat "$(dir_of first)/ip")"
   run "$SOCKER" run --net bridge tiny sh -c 'ip -4 -o addr show eth0'
-  [[ "$output" == *"10.0.0.3/"* ]]
+  [[ "$output" == *"10.0.0.$((${first_ip##*.} + 1))/"* ]]
 }
 
 @test "-p: rm -f of a running container stops the forwarding and removes its tables" {
