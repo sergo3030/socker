@@ -343,6 +343,9 @@ function network_reserve_address(){
     for ((octet = 2; octet <= 254; octet++)); do
         address="$NET_PREFIX.$octet"
         grep -qxF "$address" "$CONTAINERS_DIR"/*/ip 2> /dev/null && continue
+        # a more specific route of the host (a cloud machine's DNS server at 10.0.0.2, say) would send the replies
+        # elsewhere, so the container must not get that address
+        [[ "$(ip -o route get "$address" 2> /dev/null)" != *" dev $BRIDGE_NAME "* ]] && continue
         container_write_field "$container_dir" ip "$address"
         return 0
     done
