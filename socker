@@ -466,8 +466,8 @@ function container_bring_up_interfaces(){
 }
 
 function sock_exec(){
-    local name container_dir unshare_pid container_pid
-    local -a cmd
+    local name container_dir unshare_pid container_pid cgroup
+    local -a cmd enter hop
     local -a namespaces=(-U -m -u -i -p)
 
     while [[ $# -gt 0 ]]; do
@@ -496,7 +496,19 @@ function sock_exec(){
     container_pid="$(pgrep -o -P "$unshare_pid")" || { log_to_console "ERROR" "exec: could not find the first process of '$name'"; return 1; }
     [[ "$(container_read_field "$container_dir" net)" == host ]] || namespaces+=(-n)
 
-    exec env -i PATH="$CONTAINER_PATH" HOME="$CONTAINER_HOME" nsenter -t "$container_pid" --preserve-credentials "${namespaces[@]}" -- "${cmd[@]}"
+    enter=(env -i PATH="$CONTAINER_PATH" HOME="$CONTAINER_HOME" nsenter -t "$container_pid" --preserve-credentials "${namespaces[@]}" -- "${cmd[@]}")
+    [[ "$(container_read_field "$container_dir" limited)" == yes ]] || exec "${enter[@]}"
+
+    # nsenter joins the namespaces but not the cgroup, so the command would escape the container's limits. A process
+    # may move itself into a cgroup only from inside the same manager's part of the tree, so it starts in a
+    # short-lived scope there, writes its own number into the container's scope, then becomes nsenter.
+    require_tools exec systemd-run || return 1
+    cgroup="$(cut -d: -f3- "/proc/$unshare_pid/cgroup" 2> /dev/null)" || cgroup=""
+    [[ "$cgroup" != /*.scope ]] && { log_to_console "ERROR" "exec: could not find the cgroup of '$name'"; return 1; }
+    systemd_scope hop
+    # shellcheck disable=SC2016  # $$ and $@ belong to the inner shell
+    exec "${hop[@]}" -- sh -c 'echo $$ > "$1" || { echo "exec: could not join the cgroup of the container" >&2; exit 1; }; shift; exec "$@"' \
+        join "/sys/fs/cgroup$cgroup/cgroup.procs" "${enter[@]}"
 }
 
 function sock_images(){
@@ -968,6 +980,20 @@ function container_wait_for_pid(){
     return 1
 }
 
+# fills the array named by $1 with the start of a systemd-run command that runs a command in a new scope (a cgroup).
+# A normal user asks their own systemd user manager. Root asks the system manager: under sudo root usually has no
+# user manager, and systemd-run --user then fails.
+function systemd_scope(){
+    local -n prefix_ref="$1"
+
+    # shellcheck disable=SC2034  # prefix_ref is a name for the caller's array
+    if (( EUID == 0 )); then
+        prefix_ref=(systemd-run --scope --quiet)
+    else
+        prefix_ref=(systemd-run --user --scope --quiet)
+    fi
+}
+
 function build_cgroup_scope(){
     local -n scope_ref="$1"
     local cpus memory pids whole frac cpus_pct=""
@@ -987,13 +1013,7 @@ function build_cgroup_scope(){
 
     scope_ref=()
     [[ -n "$cpus$memory$pids" ]] || return 0
-    # A normal user asks their own systemd user manager. Root asks the system manager: under sudo root usually has no
-    # user manager, and systemd-run --user then fails.
-    if (( EUID == 0 )); then
-        scope_ref=(systemd-run --scope --quiet)
-    else
-        scope_ref=(systemd-run --user --scope --quiet)
-    fi
+    systemd_scope scope_ref
     [[ -n "$cpus_pct" ]] && scope_ref+=(-p "CPUQuota=${cpus_pct}%")
     [[ -n "$memory" ]] && scope_ref+=(-p "MemoryMax=${memory^^}" -p MemorySwapMax=0)
     [[ -n "$pids" ]] && scope_ref+=(-p "TasksMax=$pids")
@@ -1156,6 +1176,7 @@ function sock_run(){
 
     container_create "$container_dir" "$name" "$image" "$net" "${cmd[@]}" || return 1
     [[ ${#publish[@]} -eq 0 ]] || container_write_field "$container_dir" ports "${publish[@]}"
+    [[ ${#cgroup_scope[@]} -eq 0 ]] || container_write_field "$container_dir" limited yes
 
     [[ "$net" != host ]] && net_args=(--net)
     unshare_cmd=("${cgroup_scope[@]}" unshare --user --map-root-user --pid --uts --ipc --mount "${net_args[@]}" --fork --kill-child -- "$(readlink -f "$0")" _init "$rootfs" "$container_dir" "${cmd[@]}")
