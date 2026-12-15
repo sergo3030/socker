@@ -23,6 +23,8 @@
 #   - It works for a container started with -d and for one that runs in the foreground, for all three
 #     network modes.
 #   - A command that is still running when the container ends ends with it.
+#   - In a container started with limits (--memory, --pids, --cpus) the command counts against the same
+#     limits: it runs in the container's cgroup, not in the caller's.
 #   - The errors go to stderr, start with "exec:", and exit with 1:
 #       no name                       the message says "name"
 #       a name but no command         the message says "command"
@@ -99,6 +101,15 @@ teardown() {
   sleep 0.2
   chmod -R u+rwx "$SOCKER_HOME/containers" 2>/dev/null || true
   rm -rf "$SOCKER_HOME/containers"
+}
+
+# need_scopes: skip unless systemd can make a scope with limits here (the user's own systemd, or the
+# system's for root), as in the task 5 tests.
+need_scopes() {
+  local user=--user
+  [ "$EUID" -ne 0 ] || user=
+  systemd-run $user --scope --quiet -p MemoryMax=64M -p TasksMax=64 true 2>/dev/null ||
+    skip "systemd cannot create a scope with limits here"
 }
 
 need_root() {
@@ -353,6 +364,19 @@ container_pid() { pgrep -o -P "$(cat "$(dir_of "$1")/pid")"; }
   wait
   [ "$("$SOCKER" exec limited cat /tmp/one)" = first ]
   [ "$("$SOCKER" exec limited cat /tmp/two)" = second ]
+}
+
+@test "in a container with limits the command is in the container's cgroup and counts against its limits" {
+  need_scopes
+  local cpid
+  # 6 tasks: unshare, the shell and its sleep use 3, the exec (nsenter and its shell) 2, so one more fork fits
+  start capped --pids 6
+  cpid="$(container_pid capped)"
+  run "$SOCKER" exec capped cat /proc/self/cgroup
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cat "/proc/$cpid/cgroup")" ]
+  run "$SOCKER" exec capped sh -c 'for i in 1 2 3 4 5; do sleep 2 & done; wait'
+  [[ "$output" == *"can't fork"* ]]
 }
 
 @test "a command that is still running ends when the container is removed" {
