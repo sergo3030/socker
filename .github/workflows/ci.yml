@@ -45,3 +45,14 @@ jobs:
           sudo bats tests/task8_network.bats tests/task9_nat.bats tests/task10_exec.bats | tee "$RUNNER_TEMP/root-bats.txt"
       - name: no test skipped for want of root
         run: "! grep -E '# skip .*(needs root|not available)' \"$RUNNER_TEMP/root-bats.txt\""
+      # When the network tests fail, show what the runner's network looks like, so the cause is in the log:
+      # the kernel, the sysctls that decide forwarding, and the firewall with its counters.
+      - name: network state after a failure
+        if: failure()
+        run: |
+          uname -r
+          sudo sysctl net.ipv4.ip_forward net.ipv4.conf.all.rp_filter net.ipv4.conf.default.rp_filter net.bridge.bridge-nf-call-iptables 2>&1 || true
+          ip -br link; ip -br addr; ip route
+          sudo iptables -L -v -n --line-numbers
+          sudo iptables -t nat -L -v -n
+          sudo nft list ruleset
