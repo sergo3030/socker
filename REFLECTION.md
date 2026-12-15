@@ -69,5 +69,5 @@ with animated diagrams of how each part works.
 ## What is not done
 
 Some limits are known and kept on purpose: socker pulls only official images from Docker Hub, the container network
-is fixed at `10.0.0.0/24`, an image's own `resolv.conf` is replaced rather than merged, and a command started with
-`exec` is not placed in the container's cgroup. `stop` and `start` were designed but not built.
+is fixed at `10.0.0.0/24`, and an image's own `resolv.conf` is replaced rather than merged. `stop` and `start` were
+designed but not built.

@@ -98,7 +98,7 @@ sudo iptables -D FORWARD -o socker0 -m conntrack --ctstate DNAT -j ACCEPT
 
 ## exec
 
-`socker exec NAME COMMAND [ARG...]` joins the namespaces of the container's first process, its network too when it has one of its own. Every word after `NAME` belongs to the command. The command runs as the container's root in `/`, with only `PATH` and `HOME` set; input, output and the exit code pass through (`127` if the program does not exist). It is not in the container's cgroup, so the limits do not apply to it, and there are no `-e`, `-w`, `-u` or `-t` options.
+`socker exec NAME COMMAND [ARG...]` joins the namespaces of the container's first process, its network too when it has one of its own. Every word after `NAME` belongs to the command. The command runs as the container's root in `/`, with only `PATH` and `HOME` set; input, output and the exit code pass through (`127` if the program does not exist). In a container started with limits it also joins the container's cgroup, so the limits cover it too. There are no `-e`, `-w`, `-u` or `-t` options.
 
 ## Images
 
